@@ -4,6 +4,8 @@ from unittest.mock import create_autospec
 import pytest
 from kubernetes import client
 
+from config import config
+from kube.authz_service import _USER_ROLES_KEY, _roles_cache
 from kube.settings_service import (
     _SETTINGS_CONFIGMAP_NAME,
     SettingsService,
@@ -22,6 +24,7 @@ def clear_settings_cache():
     """
 
     _settings_cache.invalidate_all()
+    _roles_cache.invalidate_all()
 
 
 @pytest.fixture
@@ -32,68 +35,6 @@ def core_api():
 @pytest.fixture
 def settings(core_api):
     return SettingsService(core_api=core_api, namespace=_NAMESPACE)
-
-
-class TestAdminList:
-    def test_parse_admin_list(self, settings, core_api):
-        core_api.read_namespaced_config_map.return_value.data = {
-            _SettingsKey.ADMIN_EMAILS: " Bob@Example.com ,ted@example.com,"
-        }
-
-        assert settings.list_admins() == ["bob@example.com", "ted@example.com"]
-
-    def test_is_admin_is_true_for_a_listed_admin(self, settings, core_api):
-        core_api.read_namespaced_config_map.return_value.data = {
-            _SettingsKey.ADMIN_EMAILS: "ted@example.com"
-        }
-
-        assert settings.is_admin("Ted@Example.com") is True
-
-    def test_is_admin_false_for_a_non_admin(self, settings, core_api):
-        core_api.read_namespaced_config_map.return_value.data = {
-            _SettingsKey.ADMIN_EMAILS: "bob@example.com"
-        }
-
-        assert settings.is_admin("ted@example.com") is False
-
-    def test_add_admin_appends_a_new_admin(self, settings, core_api):
-        core_api.read_namespaced_config_map.return_value.data = {
-            _SettingsKey.ADMIN_EMAILS: "ted@example.com"
-        }
-
-        settings.add_admin("bob@example.com")
-
-        core_api.patch_namespaced_config_map.assert_called_once_with(
-            name=_SETTINGS_CONFIGMAP_NAME,
-            namespace=_NAMESPACE,
-            body={"data": {_SettingsKey.ADMIN_EMAILS: "ted@example.com,bob@example.com"}},
-        )
-
-    def test_add_admin_does_not_duplicate_an_existing_admin(self, settings, core_api):
-        core_api.read_namespaced_config_map.return_value.data = {
-            _SettingsKey.ADMIN_EMAILS: "ted@example.com"
-        }
-
-        settings.add_admin("ted@example.com")
-
-        core_api.patch_namespaced_config_map.assert_called_once_with(
-            name=_SETTINGS_CONFIGMAP_NAME,
-            namespace=_NAMESPACE,
-            body={"data": {_SettingsKey.ADMIN_EMAILS: "ted@example.com"}},
-        )
-
-    def test_remove_admin_removes_the_admin(self, settings, core_api):
-        core_api.read_namespaced_config_map.return_value.data = {
-            _SettingsKey.ADMIN_EMAILS: "ted@example.com,bob@example.com"
-        }
-
-        settings.remove_admin("ted@example.com")
-
-        core_api.patch_namespaced_config_map.assert_called_once_with(
-            name=_SETTINGS_CONFIGMAP_NAME,
-            namespace=_NAMESPACE,
-            body={"data": {_SettingsKey.ADMIN_EMAILS: "bob@example.com"}},
-        )
 
 
 class TestMaxClusters:
@@ -151,6 +92,92 @@ class TestMaxClusters:
         )
 
 
+class TestLecturerLimits:
+    @staticmethod
+    def _configmap(**extra: str) -> dict[str, str]:
+        return {
+            _SettingsKey.MAX_VCLUSTERS_PER_USER: "3",
+            _USER_ROLES_KEY: json.dumps(
+                {
+                    "ted@example.com": "lecturer",
+                    "ada@example.com": "admin",
+                    "olga@example.com": "suspended",
+                }
+            ),
+            **extra,
+        }
+
+    @pytest.mark.parametrize("email", ["ted@example.com", "ada@example.com"])
+    def test_lecturers_and_admins_get_the_lecturer_limit(self, settings, core_api, email):
+        core_api.read_namespaced_config_map.return_value.data = self._configmap(
+            **{_SettingsKey.MAX_VCLUSTERS_LECTURER: "10"}
+        )
+
+        assert settings.max_clusters_per_user(email) == 10
+
+    @pytest.mark.parametrize("email", ["bob@example.com", "olga@example.com"])
+    def test_default_and_suspended_users_keep_the_global_limit(self, settings, core_api, email):
+        core_api.read_namespaced_config_map.return_value.data = self._configmap(
+            **{_SettingsKey.MAX_VCLUSTERS_LECTURER: "10"}
+        )
+
+        assert settings.max_clusters_per_user(email) == 3
+
+    def test_a_per_user_override_beats_the_lecturer_limit(self, settings, core_api):
+        core_api.read_namespaced_config_map.return_value.data = self._configmap(
+            **{
+                _SettingsKey.MAX_VCLUSTERS_LECTURER: "10",
+                _SettingsKey.MAX_VCLUSTERS_PER_USER_OVERRIDES: json.dumps({"ted@example.com": 2}),
+            }
+        )
+
+        assert settings.max_clusters_per_user("Ted@Example.com") == 2
+
+    def test_lecturers_fall_back_to_the_global_limit_when_never_configured(
+        self, settings, core_api
+    ):
+        core_api.read_namespaced_config_map.return_value.data = self._configmap()
+
+        assert settings.max_clusters_per_user("ted@example.com") == 3
+        assert settings.max_clusters_lecturer() == 3
+
+    def test_an_empty_value_counts_as_not_configured(self, settings, core_api):
+        core_api.read_namespaced_config_map.return_value.data = self._configmap(
+            **{_SettingsKey.MAX_VCLUSTERS_LECTURER: ""}
+        )
+
+        assert settings.max_clusters_lecturer() == 3
+
+    def test_set_max_clusters_lecturer(self, settings, core_api):
+        core_api.read_namespaced_config_map.return_value.data = self._configmap()
+
+        settings.set_max_clusters_lecturer(8)
+
+        core_api.patch_namespaced_config_map.assert_called_once_with(
+            name=_SETTINGS_CONFIGMAP_NAME,
+            namespace=_NAMESPACE,
+            body={"data": {_SettingsKey.MAX_VCLUSTERS_LECTURER: "8"}},
+        )
+
+
+class TestExpiryPeriodDays:
+    @pytest.mark.parametrize("email", ["Ted@Example.com", "ada@example.com"])
+    def test_lecturers_and_admins_get_the_longer_period(self, settings, core_api, email):
+        core_api.read_namespaced_config_map.return_value.data = {
+            _USER_ROLES_KEY: json.dumps({"ted@example.com": "lecturer", "ada@example.com": "admin"})
+        }
+
+        assert settings.expiry_period_days(email) == config.lecturer_expiry_period_days
+
+    @pytest.mark.parametrize("email", ["bob@example.com", "olga@example.com"])
+    def test_default_and_suspended_users_get_the_regular_period(self, settings, core_api, email):
+        core_api.read_namespaced_config_map.return_value.data = {
+            _USER_ROLES_KEY: json.dumps({"olga@example.com": "suspended"})
+        }
+
+        assert settings.expiry_period_days(email) == config.expiry_period_days
+
+
 class TestMaxTeamSize:
     def test_returns_the_default_when_no_override(self, settings, core_api):
         core_api.read_namespaced_config_map.return_value.data = {_SettingsKey.MAX_TEAM_SIZE: "5"}
@@ -206,25 +233,19 @@ class TestMaxTeamSize:
 
 class TestSettingsCaching:
     def test_reads_are_cached_within_ttl(self, settings, core_api):
-        core_api.read_namespaced_config_map.return_value.data = {
-            _SettingsKey.ADMIN_EMAILS: "ted@example.com"
-        }
+        core_api.read_namespaced_config_map.return_value.data = {_SettingsKey.MAX_TEAM_SIZE: "5"}
 
-        settings.list_admins()
-        settings.list_admins()
+        settings.max_team_size()
+        settings.max_team_size()
 
         assert core_api.read_namespaced_config_map.call_count == 1
 
     def test_writes_invalidate_the_cache(self, settings, core_api):
-        core_api.read_namespaced_config_map.return_value.data = {
-            _SettingsKey.ADMIN_EMAILS: "ted@example.com"
-        }
-        settings.list_admins()
+        core_api.read_namespaced_config_map.return_value.data = {_SettingsKey.MAX_TEAM_SIZE: "5"}
+        settings.max_team_size()
 
-        settings.add_admin("bob@example.com")
-        core_api.read_namespaced_config_map.return_value.data = {
-            _SettingsKey.ADMIN_EMAILS: "ted@example.com,bob@example.com"
-        }
+        settings.set_max_team_size(7)
+        core_api.read_namespaced_config_map.return_value.data = {_SettingsKey.MAX_TEAM_SIZE: "7"}
 
-        assert settings.list_admins() == ["ted@example.com", "bob@example.com"]
+        assert settings.max_team_size() == 7
         assert core_api.read_namespaced_config_map.call_count == 2

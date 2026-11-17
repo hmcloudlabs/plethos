@@ -1,80 +1,118 @@
-## Getting started
+{% import "texts/roles.html" as role_texts %}
+{% import "texts/clusters.html" as texts %}
+# Guides
 
-### 1. Sign in
+This guide explains how Plethos works: what your cluster is, what its status and buttons mean, and what happens
+when it sleeps, is shared or expires. If you want to get something done step by step, see the
+[how-tos](/how-tos); to create your first cluster and connect to it, start with
+[Create your first cluster and connect to it](/how-tos/gp-a2).
 
-Click **Sign in via SSO** on the home page and log in with your organization account.
+## What your cluster is
 
-### 2. Create a cluster
+Your cluster is a virtual Kubernetes cluster (a *vCluster*) that runs inside a shared host cluster. It still works like
+any real Kubernetes cluster: anything you'd normally do with `kubectl`, Helm or any Kubernetes tooling works exactly the
+same here. You get access to it through a kubeconfig file, which you download with **Kubeconfig** in the cluster's row.
 
-Go to **clusters**, enter a name in the **New Cluster** section and click **+ create cluster**. The name becomes part of the
-cluster's internal address, so only use lowercase letters, numbers and hyphens.
-
-Your cluster will the be provisioned, which can take up to a minute.
-
-### 3. Connect to it
-
-Once your cluster shows `Running` you can download the kubeconfig file and point `kubectl` to it:
-
-```bash
-export KUBECONFIG=~/Downloads/<your-cluster>-kubeconfig.yaml
-kubectl get namespaces
-```
-
-That's it, you are connected to your new Kubernetes cluster.
-
-_Note: Even though this a virtual cluster running inside a host cluster using vCluster, it works like any real Kuberneters cluster. Anything you'd normally do with `kubectl`, Helm or any Kubernetes tooling works exactly the same here._
+The cluster's name becomes part of its internal address, so it may only contain lowercase letters, numbers and hyphens
+(up to 32 characters, starting and ending with a letter or number).
 
 ## Managing your cluster
 
+Everything below happens in your cluster's row in the **Your clusters** table on the **clusters** page. The rarely used
+actions, **Download data** and **Delete cluster**, are in the **⋯** (*More actions*) menu at the end of the row.
+
+{{ texts.actions_list() }}
+
+{{ texts.actions_hint() }}
+
+### Cluster status
+
+The **Status** column shows where your cluster is in its life; the **ⓘ** next to the column header
+explains the same in short. {{ texts.status_hover_hint() }}
+
+{{ texts.status_list() }}
+
 ### Sleeping and waking
 
-A sleeping cluster is scaled down to zero - it costs nothing to keep around, but nothing in it
-is reachable until you wake it back up. Open a cluster and use **Sleep** / **Wake** to switch
-between the two. Waking a cluster takes a short while, same as the initial provisioning.
+A sleeping cluster is scaled down to zero: it uses no resources, and the data in its volumes is kept, but nothing in it
+is reachable until it is woken up again. **Sleep** and **Wake** switch between the two; waking takes about as long as
+the first provisioning. A sleeping cluster still expires if it isn't renewed (see *Cluster expiration*).
 
 _Note: When it wakes up, only pods managed by a controller (Deployment, StatefulSet, DaemonSet, Job, ...) are recreated. Standalone Pods created directly (e.g. with `kubectl run`) **can not** be recovered._
 
+How-to: [Pause your cluster and continue later](/how-tos/gp-d3).
+
 ### Exporting your data
 
-Open a cluster and click **Data** to download a tarball of everything stored in its
-persistent volumes. Useful before deleting a cluster or just for backups.
+**Download data** (in the **⋯** menu) gives you a tarball of everything stored in the cluster's persistent volumes. It
+only works while the cluster is running, so wake a sleeping cluster first. It does not contain your Kubernetes resources
+(Deployments, Services, YAML files, Helm values): keep those in your own repository.
 
 ### Sharing a cluster
 
-Open a cluster and add teammates by clicking the button with the *team* icon. There you can invite members by their email.
-Once invited, they receive an email with an invitation link that they have to click to join. Shared members can see the cluster, sleep it, wake it and download its kubeconfig. Only the owner can delete it or manage who else has access.
+A cluster has one **owner**, the person who created it, and any number of **members**. The owner invites members by
+email under **Manage members** (the *team* icon); an invitation only takes effect once the invited person accepts it
+from the email. Members can see the cluster, download its kubeconfig and data, sleep it, wake it and keep it alive.
+Only the owner can delete it or manage who else has access. Lecturers only see students' clusters they were invited to.
+
+How-tos: [Work on a shared cluster with your team](/how-tos/gp-e1),
+[Share your cluster with your supervisor](/how-tos/gp-e2).
 
 ### Deleting a cluster
 
-Open a cluster and click the *trash* icon to delete it. This is permanent, so export any data you need first.
+**Delete cluster** (in the **⋯** menu) removes the cluster with all its data for good, for its members as well; there is
+no undo. That is why the confirmation dialog offers **Export data first** while the cluster is running.
+
+How-to: [Finish your project: save your data and delete the cluster](/how-tos/gp-f3).
 
 ### Exposing an application publicly
 
-To make something you deploy reachable from outside your cluster, create a plain `Service` named `http` in the `default` namespace, listening on port 80. For example:
+Every cluster has exactly one public URL (it looks like
+`https://<your-cluster-id>.{% if config.exposed_apps_base_domain %}{{ config.exposed_apps_base_domain }}{% else %}<your-organizations-apps-domain>{% endif %}`;
+the *globe* icon in the cluster's row shows yours). Plethos forwards requests to that URL to one place in your cluster:
+a plain `Service` named `http` in the `default` namespace, listening on port 80. Whatever that Service points to, a
+Deployment, a bare `Pod` or a `StatefulSet`, is what visitors see.
 
-```bash
-kubectl expose deployment <your-app> --name=http --namespace=default --port=80
-```
+{{ texts.public_url_scope() }}
 
-Works the same for a bare `Pod`, `StatefulSet` or anything else `kubectl expose` support.
+Clusters taken over from the old portal have no public URL; their globe icon is greyed out.
 
-The portal shows the exact URL for your cluster (it looks like
-`https://<your-cluster-id>.{% if config.exposed_apps_base_domain %}{{ config.exposed_apps_base_domain }}{% else %}<your-organizations-apps-domain>{% endif %}`).
+_Note: If you want to expose more than a single application you can point the `http` Service at a reverse proxy of your choice and route to your apps by path. HTTPS is terminated before traffic reaches your cluster, so your proxy receives plain HTTP on port 80._
 
-_Note: If you want to expose more that a single application you can point the `http` Service at a reverse proxy of your choice and route to your apps by path. HTTPS is terminated before traffic reaches your cluster, so your proxy receives plain HTTP on port 80._
+How-tos: [Make your web application reachable at a public address](/how-tos/gp-b2),
+[Host a web application with frontend, backend and database](/how-tos/gp-b3).
 
 ## Cluster expiration
 
 ### Lifecycle
 
-Clusters expire after **{{ '%g'|format(config.expiry_period_days) }} days**. **{{ '%g'|format(config.warning_lead_days) }} days**
+Clusters expire after **{{ '%g'|format(config.expiry_period_days) }} days** (**{{ '%g'|format(config.lecturer_expiry_period_days) }} days**
+for lecturers). **{{ '%g'|format(config.warning_lead_days) }} days**
 before that deadline, the owner gets a warning email with a renewal link.
 
 If the cluster isn't renewed by then, it's automatically put to sleep once it expires, then
 deleted after another **{{ '%g'|format(config.grace_period_days) }} days**. **{{ '%g'|format(config.warning_lead_days) }} days**
 before that deletion, a second warning email with another renewal link is sent.
 
-### How to renew
-You can renew a cluster using either the warning email or the **/clusters** page. On the latter, the clusters table marks expired or soon-to-expire clusters and includes a **Keep Alive** button.
+### Renewing
 
-_Note: An expiration lifecycle is optional might not be configured at all by your organization and the people who operate the Plethos instance._
+A cluster is renewed with the link in the warning email or with **Keep alive** in its row; the clusters table shows a
+warning under the status of expired or soon-to-expire clusters. Owners and members can renew. Renewing starts the
+cluster's full runtime again from that day. It doesn't wake an expired cluster: that still needs **Wake**.
+
+How-to: [Keep your cluster from expiring](/how-tos/gp-f1).
+
+_Note: An expiration lifecycle is optional and might not be configured at all by your organization and the people who operate the Plethos instance._
+
+## Roles and permissions
+
+What you can do in Plethos depends on your role. Your role is shown as a badge next to your name in the top right;
+without a badge you have the default role. Roles are assigned by the Plethos admins, not by your account provider, so ask
+them if yours looks wrong.
+
+{{ role_texts.role_table() }}
+
+On a cluster, the **owner** (who created it) can do everything their role allows; **members** (people the owner invited)
+can use it, but not delete it or change who has access (see *Sharing a cluster*).
+
+_Note: These are the defaults. The people who operate your Plethos instance can change what each role may do._

@@ -1,0 +1,18 @@
+{% from "components/icons.html" import icon %}
+{#
+  Info button with a popover. Native HTML popover, `popover="auto"`
+#}
+{% macro info_button(target, label, text=None) -%}
+<button type="button" class="info-button" popovertarget="{{ target }}" aria-label="{{ label }}" title="{{ label }}">{{ icon("info") }}{% if text %} <span class="small">{{ text }}</span>{% endif %}</button>
+{%- endmacro %}
+
+{% macro info_popover(id, title, guide_href=None, wide=False) -%}
+<div id="{{ id }}" popover="auto" class="info-popover{% if wide %} info-popover--wide{% endif %}" role="dialog" aria-labelledby="{{ id }}-title">
+  <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+    <span id="{{ id }}-title" class="fw-semibold">{{ title }}</span>
+    <button type="button" class="btn-close" popovertarget="{{ id }}" popovertargetaction="hide" aria-label="Close"></button>
+  </div>
+  <div class="small">{{ caller() }}</div>
+  {% if guide_href %}<a class="small d-inline-block mt-2" href="{{ guide_href }}">More in the guide</a>{% endif %}
+</div>
+{%- endmacro %}

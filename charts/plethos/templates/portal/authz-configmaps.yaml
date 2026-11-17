@@ -1,0 +1,37 @@
+{{- /*
+  Access control of the portal, kept apart from the quotas in plethos-portal-settings so that RBAC can
+  treat them differently (ADR 002 in the thesis repo):
+
+  - plethos-portal-authz-roles: who has which role (email -> role). The portal's admin UI edits it
+    at runtime, so the chart only sets it on the first install and keeps the live value on upgrades.
+    On the first upgrade after the split, the live userRoles are taken over from
+    plethos-portal-settings, so no role assignments are lost.
+  - plethos-portal-authz-rules: what each role may do. Managed by Helm only: files/permission-rules.json
+    merged with .Values.portal.authz.permissionRules, rewritten on every upgrade. The portal can only
+    read it.
+*/}}
+{{- $rolesName := "plethos-portal-authz-roles" }}
+{{- $existingRoles := lookup "v1" "ConfigMap" .Release.Namespace $rolesName }}
+{{- $legacySettings := lookup "v1" "ConfigMap" .Release.Namespace "plethos-portal-settings" }}
+{{- $initialRoles := dig "data" "userRoles" .Values.portal.authz.userRoles $legacySettings }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $rolesName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "plethos.labels" . | nindent 4 }}
+data:
+  userRoles: {{ dig "data" "userRoles" $initialRoles $existingRoles | quote }}
+---
+{{- $rules := .Files.Get "files/permission-rules.json" | fromJson }}
+{{- $rules = mergeOverwrite $rules (.Values.portal.authz.permissionRules | default dict) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: plethos-portal-authz-rules
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "plethos.labels" . | nindent 4 }}
+data:
+  permissionRules: {{ $rules | toJson | quote }}

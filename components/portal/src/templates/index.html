@@ -1,26 +1,105 @@
 {% extends "base.html" %}
 {% from "components/icons.html" import icon %}
+{% from "components/read_only_notice.html" import read_only_contact with context %}
+{% from "components/info_popover.html" import info_button, info_popover %}
+{% import "texts/home.html" as texts %}
+{% import "texts/clusters.html" as cluster_texts %}
 
 {% block content %}
-<div class="py-3 py-lg-4" style="max-width: 48rem;">
+{% if read_only %}
+{# Suspended users #}
+<div class="py-3 py-lg-4 page-text">
+  <h1 class="h3 fw-bold mb-2">Your account has read-only access</h1>
+  <p class="text-body-secondary mb-4">
+    You're signed in as <strong>{{ user.email }}</strong>. With this account you can look at clusters, but
+    you can't create or change them.
+  </p>
+  <div class="bento bento--pad mb-4">
+    <span class="bento__label">What to do</span>
+    <div class="mt-2">{{ read_only_contact(user) }}</div>
+  </div>
+  <a href="/clusters">view clusters (read-only) {{ icon("arrow-right") }}</a>
+</div>
+{% else %}
+<div class="py-3 py-lg-4 page-text">
   <h1 class="h3 fw-bold mb-2">Welcome to <span class="text-underline-accent">Plethos</span></h1>
   <p class="text-body-secondary mb-5">
     A self-service platform for creating and managing Kubernetes clusters using vCluster.
+    {{ texts.cluster_offer() }}
   </p>
 
+  {% if user %}
+  <h2 class="h5 fw-bold mb-3">Overview</h2>
+  <div class="row g-3">
+    <div class="col-md-6">
+      <div class="bento bento--pad h-100">
+        <span class="bento__label">Your clusters</span> {{ info_button("own-help", "What the numbers mean") }}
+        {% call info_popover("own-help", "Your clusters", "/guides#cluster-status") %}
+          {{ texts.own_clusters_help() }}
+        {% endcall %}
+        <div class="h2 fw-bold my-3">
+          {{ cluster_summary.running }}/{{ cluster_summary.total }}
+          <span class="fs-6 fw-normal text-body-secondary ms-1">running</span>
+        </div>
+      </div>
+    </div>
+    {# --- Clusters shared with the user --- #}
+    <div class="col-md-6">
+      <div class="bento bento--pad h-100">
+        <span class="bento__label">Shared with you</span> {{ info_button("shared-help", "What shared means") }}
+        {% call info_popover("shared-help", "Shared with you", "/guides#sharing-a-cluster") %}
+          {{ cluster_texts.shared_intro() }}
+        {% endcall %}
+        <div class="h2 fw-bold my-3">
+          {{ cluster_summary.shared }}
+          <span class="fs-6 fw-normal text-body-secondary ms-1">clusters</span>
+        </div>
+        {% if cluster_summary.shared_attention %}
+        <a class="small" href="/clusters?attention=1">{{ cluster_summary.shared_attention }} need{{ "s" if cluster_summary.shared_attention == 1 }} attention</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="mt-3 mb-5">
+    <a class="btn btn-primary" href="/clusters">
+      manage clusters
+      {{ icon("arrow-right")}}
+    </a>
+  </div>
+  {% else %}
+  <h2 class="h5 fw-bold mb-3">Get Started</h2>
+  <div class="bento bento--pad d-flex flex-wrap align-items-center justify-content-between gap-3 mb-5">
+    <div>
+      <div class="fw-semibold">Sign in to get started</div>
+      <div class="small text-body-secondary">{{ texts.sign_in_help() }}</div>
+    </div>
+    <a class="btn btn-primary" href="/login">Sign in via SSO</a>
+  </div>
+  {% endif %}
+
   <h2 class="h5 fw-bold mb-3">Resources</h2>
-  <div class="row g-3 mb-5">
-    <div class="col-sm-6">
-      <a class="resource-link resource-tile" href="/guides">
-        {{ icon("book") }}
+  <div class="row g-3">
+    <div class="col-md-4">
+      <a class="resource-link resource-tile" href="/how-tos">
+        {{ icon("help") }}
         <span class="resource-link__body">
-          <span class="resource-link__title">Guides</span>
-          <span class="resource-link__desc">Create, connect to and manage your clusters.</span>
+          <span class="resource-link__title">How-tos</span>
+          <span class="resource-link__desc">Want to get something done? Follow the steps for your task.</span>
         </span>
         {{ icon("arrow-right") }}
       </a>
     </div>
-    <div class="col-sm-6">
+    <div class="col-md-4">
+      <a class="resource-link resource-tile" href="/guides">
+        {{ icon("book") }}
+        <span class="resource-link__body">
+          <span class="resource-link__title">Guides</span>
+          <span class="resource-link__desc">Want to understand something? What statuses, expiry and roles mean.</span>
+        </span>
+        {{ icon("arrow-right") }}
+      </a>
+    </div>
+    <div class="col-md-4">
       <a class="resource-link resource-tile" href="https://codeberg.org/hmcloudlabs/plethos" target="_blank" rel="noopener">
         {{ icon("git") }}
         <span class="resource-link__body">
@@ -31,45 +110,6 @@
       </a>
     </div>
   </div>
-
-  {% if user %}
-  <h2 class="h5 fw-bold mb-3">Overview</h2>
-  <div class="row g-3">
-    <div class="col-md-6">
-      <div class="bento bento--pad h-100">
-        <span class="bento__label">Your clusters</span>
-        <div class="h2 fw-bold my-3">
-          {{ cluster_summary.running }}/{{ cluster_summary.total }}
-          <span class="fs-6 fw-normal text-body-secondary ms-1">running</span>
-        </div>
-      </div>
-    </div>
-    {# --- Clusters shared with the user --- #}
-    <div class="col-md-6">
-      <div class="bento bento--pad h-100">
-        <span class="bento__label">Shared with you</span>
-        <div class="h2 fw-bold my-3">
-          {{ cluster_summary.shared }}
-          <span class="fs-6 fw-normal text-body-secondary ms-1">clusters</span>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="mt-3">
-    <a class="btn btn-primary" href="/clusters">
-      manage clusters
-      {{ icon("arrow-right")}}
-    </a>
-  </div>
-  {% else %}
-  <h2 class="h5 fw-bold mb-3">Get Started</h2>
-  <div class="bento bento--pad d-flex flex-wrap align-items-center justify-content-between gap-3">
-    <div>
-      <div class="fw-semibold">Sign in to get started</div>
-      <div class="small text-body-secondary">Create and manage your clusters.</div>
-    </div>
-    <a class="btn btn-primary" href="/login">Sign in via SSO</a>
-  </div>
-  {% endif %}
 </div>
+{% endif %}
 {% endblock %}

@@ -1,21 +1,57 @@
 {% from "components/cluster_table.html" import cluster_table with context %}
+{% from "components/toast.html" import oob_toast %}
+{% from "components/info_popover.html" import info_button %}
 {#
+  The list is swapped with idiomorph (morph:outerHTML), which only patches what changed.
+
   hx-trigger has a filter so the 5s poll skips while the tab is hidden and while a confirm modal here is open -
-  otherwise the outerHTML swap would rip the open modal out from under the user.
+  morphing would reset the open modal's Bootstrap state - and while a row action is in flight, so the poll
+  can't swap away the row's disabled/spinner state before the action's own response.
+
+  Lecturers and admins (shared_grouped) get the clusters grouped by owner plus an All / Needs attention
+  filter.
+
+  Clusters of suspended owners are frozen and show a "Locked" badge.
 #}
 <div
   id="shared-cluster-list"
   class="p-2 p-sm-3"
   hx-get="/clusters/shared/list"
-  hx-trigger="every 5s [document.visibilityState === 'visible' && !document.querySelector('#shared-cluster-list .modal.show')]"
-  hx-swap="outerHTML"
+  hx-trigger="every 5s [document.visibilityState === 'visible' && !document.querySelector('#shared-cluster-list .modal.show, #shared-cluster-list .dropdown-menu.show, #shared-cluster-list .htmx-request')]"
+  hx-swap="morph:outerHTML"
 >
+  {% if shared_grouped and shared_total %}
+  <div class="d-flex align-items-center gap-1 mb-3">
+  <div class="btn-group btn-group-sm" role="group" aria-label="Filter shared clusters">
+    <button
+      type="button"
+      class="btn {{ 'btn-outline-secondary' if shared_attention_only else 'btn-primary' }}"
+      aria-pressed="{{ 'false' if shared_attention_only else 'true' }}"
+      hx-get="/clusters/shared/list?attention=0"
+      hx-target="#shared-cluster-list"
+      hx-swap="morph:outerHTML"
+    >All ({{ shared_total }})</button>
+    <button
+      type="button"
+      class="btn {{ 'btn-primary' if shared_attention_only else 'btn-outline-secondary' }}"
+      aria-pressed="{{ 'true' if shared_attention_only else 'false' }}"
+      hx-get="/clusters/shared/list?attention=1"
+      hx-target="#shared-cluster-list"
+      hx-swap="morph:outerHTML"
+    >Needs attention ({{ shared_attention_names | length }})</button>
+  </div>
+  {{ info_button("attention-help", "What needs attention means") }}
+  </div>
+  {% endif %}
   {{ cluster_table(
       shared_vcluster_claims,
       shared=True,
       list_id="shared-cluster-list",
-      empty_text="No clusters have been shared with you.",
+      empty_text="No shared clusters need attention." if shared_attention_only else "No clusters have been shared with you.",
       pending_renewal=pending_renewal,
       public_urls=public_urls,
+      group_by_owner=shared_grouped,
+      attention_names=shared_attention_names,
   ) }}
 </div>
+{% if toast %}{{ oob_toast(toast[0], toast[1]) }}{% endif %}

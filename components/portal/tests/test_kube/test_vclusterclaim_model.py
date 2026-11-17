@@ -57,7 +57,7 @@ class TestExpiresAt:
         )
 
         expected = datetime(2024, 1, 1, tzinfo=UTC) + timedelta(days=config.expiry_period_days)
-        assert vcluster_claim.expires_at == expected
+        assert vcluster_claim.expires_at(config.expiry_period_days) == expected
 
     def test_uses_renewed_at_when_renewed(self, make_vcluster_claim):
         vcluster_claim = make_vcluster_claim(
@@ -66,4 +66,4 @@ class TestExpiresAt:
         )
 
         expected = datetime(2024, 6, 1, tzinfo=UTC) + timedelta(days=config.expiry_period_days)
-        assert vcluster_claim.expires_at == expected
+        assert vcluster_claim.expires_at(config.expiry_period_days) == expected

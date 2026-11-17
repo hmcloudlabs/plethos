@@ -57,6 +57,20 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "username": "testuser3",
+      "enabled": true,
+      "email": "testuser3@example.com",
+      "firstName": "Ozzy",
+      "lastName": "Suspended",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test",
+          "temporary": false
+        }
+      ]
     }
   ],
 

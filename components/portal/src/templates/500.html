@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "components/icons.html" import icon %}
+
+{% block main_class %}d-flex flex-column justify-content-center{% endblock %}
+
+{% block content %}
+<div class="text-center mx-auto error-page">
+  <h1 class="h3 mb-3">Something went wrong</h1>
+  <p class="text-body-secondary mb-4">
+    An unexpected error occurred on our side. Please try again in a moment.
+    {% if config.support_email %}
+    If it keeps happening, contact your platform admin at
+    <a href="mailto:{{ config.support_email }}">{{ config.support_email }}</a>.
+    {% endif %}
+  </p>
+  <a class="btn btn-primary d-inline-flex align-items-center gap-2" href="/">
+    {{ icon("arrow-left") }}
+    <span>Back to home</span>
+  </a>
+</div>
+{% endblock %}

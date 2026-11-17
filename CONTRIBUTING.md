@@ -61,26 +61,44 @@ To run the portal and controller together locally:
    The controller creates one `helm-installer` ServiceAccount per vCluster namespace and
    binds it to this ClusterRole. This ServiceAccount is used to install the `vCluster` chart 
    into the corresponding namespace.
-4. Seed the portal's settings `ConfigMap` (admin emails, quotas):
+4. Seed the portal's `ConfigMap`s: user roles, permission rules (from the chart's default file) and
+   quotas:
    ```bash
+   kubectl create configmap plethos-portal-authz-roles -n plethos-system \
+     --from-literal=userRoles='{"admin@example.com":"admin","testuser2@example.com":"lecturer","testuser3@example.com":"suspended"}'
+   kubectl create configmap plethos-portal-authz-rules -n plethos-system \
+     --from-file=permissionRules=charts/plethos/files/permission-rules.json
    kubectl create configmap plethos-portal-settings -n plethos-system \
-     --from-literal=adminEmails="testuser@example.com" \
      --from-literal=maxVclustersPerUser="5" \
+     --from-literal=maxVclustersLecturer="10" \
      --from-literal=maxTeamSize="5"
    ```
 5. Start Keycloak as a local IdP that the portal authenticates against (includes Mailpit):
    ```bash
    docker compose -f components/portal/dev-setup/docker-compose.yml up
    ```
-   Keycloak runs at `http://localhost:9090` and Mailpit at `http://localhost:8025`. It comes preloaded with two dummy users
-   (password matches the username):
+   Keycloak runs at `http://localhost:9090` and Mailpit at `http://localhost:8025`. It comes preloaded with four dummy users
+   covering one per role (password matches the username):
 
-   | Email | Type | Password |
+   | Email | Role | Password |
    |---|---|---|
-   | `testuser@example.com` | Admin | test |
-   | `testuser2@example.com` | User | test |
+   | `admin@example.com` | Admin | admin |
+   | `testuser@example.com` | Student (default) | test |
+   | `testuser2@example.com` | Lecturer | test |
+   | `testuser3@example.com` | Suspended | test |
+
+   Keycloak only imports `dev-setup/realm.json` while bootstrapping a realm that doesn't exist yet
+   - its Postgres data persists in a Docker volume across restarts, so editing `realm.json` has no
+   effect on an already-running stack. After such an edit, reset the volume to force a fresh
+   import:
+   ```bash
+   docker compose -f components/portal/dev-setup/docker-compose.yml down -v
+   docker compose -f components/portal/dev-setup/docker-compose.yml up
+   ```
 6. In separate terminals, run the controller and the portal (both from the project root):
    ```bash
+   rm -rf .venv && uv sync
+   
    uv run kopf run components/controller/src/main.py --namespace plethos-system --verbose
    ```
    ```bash

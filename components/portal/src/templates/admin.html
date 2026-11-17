@@ -1,5 +1,9 @@
 {% extends "base.html" %}
 {% from "components/icons.html" import icon %}
+{% from "components/info_popover.html" import info_button, info_popover %}
+{% import "texts/clusters.html" as cluster_texts %}
+{% import "texts/roles.html" as role_texts %}
+{% import "texts/admin.html" as admin_texts %}
 
 {% block content %}
 <h1 class="h3 fw-bold mb-4">Admin Panel</h1>
@@ -72,6 +76,11 @@
   </ul>
   <div class="tab-content" id="admin-tabs-content">
     <div class="tab-pane show active" id="admin-pane-clusters" role="tabpanel" aria-labelledby="admin-tab-clusters">
+      {# Below lg the table stacks and hides its header with the ⓘ buttons, so offer them here. #}
+      <div class="d-lg-none px-3 pt-3">
+        {{ info_button("admin-status-help", "What the statuses mean", "Status") }}
+        {{ info_button("admin-actions-help", "What the actions do", "Actions") }}
+      </div>
       {% include "components/admin_cluster_list.html" %}
     </div>
     <div class="tab-pane" id="admin-pane-owners" role="tabpanel" aria-labelledby="admin-tab-owners">
@@ -83,6 +92,27 @@
   </div>
 </div>
 
+
+{# Popovers of the info buttons in the cluster list and the settings panel. #}
+
+{% call info_popover("admin-status-help", "What the statuses mean", "/guides#cluster-status") %}
+  {{ cluster_texts.status_list() }}
+  <p class="mb-0">{{ cluster_texts.status_hover_hint() }}</p>
+{% endcall %}
+
+{% call info_popover("admin-actions-help", "What the actions do", "/guides#managing-your-cluster", wide=True) %}
+  {{ admin_texts.admin_actions_list() }}
+  <p class="mb-0">{{ admin_texts.admin_actions_hint() }}</p>
+{% endcall %}
+
+{% call info_popover("overrides-help", "Overrides") %}
+  {{ admin_texts.overrides_help() }}
+{% endcall %}
+
+{% call info_popover("roles-help", "What the roles may do", "/guides#roles-and-permissions", wide=True) %}
+  {{ role_texts.role_table() }}
+  <p class="mb-0">{{ role_texts.role_admin_note() }}</p>
+{% endcall %}
 
 {# Container-logs modal: body loaded via htmx by each cluster's 'Logs' button. #}
 <div class="modal fade" id="admin-logs-modal" tabindex="-1" aria-hidden="true">
@@ -127,4 +157,109 @@
     </div>
   </div>
 </div>
+
+{#
+  Set-to-suspended modal: shown instead of sending the role form right away when "suspended" is chosen,
+  with a guide for saving what ran on the clusters before confirming puts them to sleep.
+#}
+<div class="modal fade" id="suspended-modal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Suspend <span class="js-suspended-email"></span>?</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>
+          Suspended users can only view their clusters. Confirming also <strong>puts all of their clusters to sleep</strong>
+          and locks them for everyone they were shared with: members can no longer wake them, renew them or
+          download their kubeconfig or data.
+        </p>
+        <p>
+          If the user is suspected of abuse (e.g. a crypto miner), save the evidence <strong>before you
+          confirm</strong>. Sleeping a cluster deletes its workload pods, and with them their logs, processes
+          and any files outside a PVC. Run the following with <code>kubectl</code> access to the host cluster.
+        </p>
+
+        <h6 class="fw-semibold mt-4">1. Save logs and manifests</h6>
+        <p class="small text-body-secondary mb-2">
+          Writes one folder per cluster with the host-side pod specs (including image digests), the logs of
+          every workload pod and all objects inside the vCluster. Adjust <code>plethos-system</code> if
+          Plethos is installed in another namespace.
+        </p>
+        <pre class="bg-body-tertiary border rounded p-3 small"><code>EMAIL="<span class="js-suspended-email"></span>"
+CLAIMS=$(kubectl get vclusterclaims -n plethos-system -o json \
+  | jq -r --arg e "$EMAIL" '.items[] | select((.spec.ownerEmail | ascii_downcase) == $e) | .metadata.name')
+
+for CLAIM in $CLAIMS; do
+  NS="vcluster-$CLAIM"
+  SEL="vcluster.loft.sh/managed-by=$CLAIM"
+  mkdir -p "evidence/$CLAIM"
+
+  # Host-side pod specs, incl. the image digests that actually ran
+  kubectl get pods -n "$NS" -l "$SEL" -o yaml > "evidence/$CLAIM/host-pods.yaml"
+
+  # Logs of every workload pod (and of the previous run, if a container restarted)
+  for POD in $(kubectl get pods -n "$NS" -l "$SEL" -o name); do
+    kubectl logs -n "$NS" "$POD" --all-containers --timestamps > "evidence/$CLAIM/logs-${POD#pod/}.txt"
+    kubectl logs -n "$NS" "$POD" --all-containers --timestamps --previous \
+      > "evidence/$CLAIM/logs-${POD#pod/}-previous.txt" 2>/dev/null
+  done
+
+  # Everything deployed inside the vCluster
+  kubectl get secret "vc-$CLAIM" -n "$NS" -o jsonpath='{.data.config}' | base64 -d > "evidence/$CLAIM/kubeconfig.yaml"
+  kubectl --kubeconfig "evidence/$CLAIM/kubeconfig.yaml" get all,configmap,secret,ingress,pvc,serviceaccount,role,rolebinding \
+    -A -o yaml > "evidence/$CLAIM/vcluster-objects.yaml"
+done</code></pre>
+        <p class="small text-body-secondary">
+          If the vCluster API isn't reachable from your machine (no ingress configured), forward it first with
+          <code>kubectl port-forward -n "$NS" svc/$CLAIM 8443:443</code> and point the kubeconfig's
+          <code>server</code> at <code>https://localhost:8443</code>.
+        </p>
+
+        <h6 class="fw-semibold mt-4">2. Back up the clusters with Velero</h6>
+        <p class="small text-body-secondary mb-2">
+          Only if Velero is installed (see ADR 003). Backs up each cluster's namespace including the vCluster's
+          own data volume, so the full state can be restored and inspected later, even after the cluster is deleted.
+        </p>
+        <pre class="bg-body-tertiary border rounded p-3 small"><code>for CLAIM in $CLAIMS; do
+  velero backup create "suspended-$CLAIM-$(date +%Y%m%d%H%M)" \
+    --include-namespaces "vcluster-$CLAIM" \
+    --snapshot-volumes --default-volumes-to-fs-backup --wait
+done
+
+velero backup get | grep suspended-</code></pre>
+
+        <p class="mb-0 mt-4">
+          Kubeconfigs downloaded earlier keep working again if a cluster is woken up. Resetting the user to the
+          default role unlocks the clusters, but leaves them asleep.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-sm btn-danger js-suspended-confirm">Suspend and sleep clusters</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.body.addEventListener("htmx:confirm", function (evt) {
+    const form = evt.detail.elt;
+    if (form.id !== "role-form" || form.elements.role.value !== "suspended") return;
+
+    evt.preventDefault();
+    const modalEl = document.getElementById("suspended-modal");
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    const email = form.elements.email.value.trim().toLowerCase();
+    modalEl.querySelectorAll(".js-suspended-email").forEach(function (el) {
+      el.textContent = email;
+    });
+    modalEl.querySelector(".js-suspended-confirm").onclick = function () {
+      modal.hide();
+      evt.detail.issueRequest(true);
+    };
+    modal.show();
+  });
+</script>
 {% endblock %}

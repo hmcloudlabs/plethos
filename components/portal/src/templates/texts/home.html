@@ -1,0 +1,20 @@
+{#
+  Explanations for the home page. Import with
+  {% import "texts/home.html" as texts %}. 
+#}
+
+{# Who can sign in and with which account. #}
+{% macro sign_in_help() -%}
+Sign in with your HM SSO account, the same one you use for other HM services.
+{%- endmacro %}
+
+{# What a cluster gives the user. #}
+{% macro cluster_offer() -%}
+Get your own Kubernetes cluster in about a minute, for a lecture or a project, and share it with your team.
+{%- endmacro %}
+
+{# What the numbers on the "Your clusters" tile mean  #}
+{% macro own_clusters_help() -%}
+The first number is how many of the clusters you created are running right now, the second how many
+you have in total. Clusters shared with you aren't counted here.
+{%- endmacro %}

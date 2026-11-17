@@ -1,35 +1,72 @@
 {% extends "base.html" %}
 {% from "components/icons.html" import icon %}
+{% from "components/read_only_notice.html" import read_only_contact with context %}
+{% import "texts/clusters.html" as texts %}
+{% from "components/info_popover.html" import info_button, info_popover %}
 
 {% block content %}
 <div class="d-flex align-items-center justify-content-between mb-4">
   <h1 class="h3 fw-bold mb-0">Manage Clusters</h1>
 </div>
 
+{% if not perms.role_allows(Action.CREATE_CLUSTER) %}
+{# Read-only account #}
+<div class="alert alert-info mb-4" role="status">
+  <div class="fw-semibold mb-1">Your account has read-only access</div>
+  <p class="mb-3">You can look at clusters here, but you can't create or change them.</p>
+  {{ read_only_contact(user) }}
+</div>
+{% endif %}
+
+{% if perms.role_allows(Action.CREATE_CLUSTER) %}
 <div class="bento bento--pad mb-4">
   <span class="bento__label">New cluster</span>
-  <form hx-post="/clusters" hx-target="body" hx-swap="outerHTML" class="d-flex flex-wrap align-items-end gap-2 mt-2">    
-    <div style="flex: 0 1 22rem;">
-      <input
-        type="text"
-        id="name"
-        name="name"
-        class="form-control"
-        required
-        maxlength="32"
-        pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
-        title="Lowercase letters, digits and hyphens"
-        placeholder="Enter a name for your cluster..."
-        value="{{ form_name or '' }}"
-      />
+  <p class="mt-2 mb-3">{{ texts.cluster_purpose(expiry_days) }}</p>
+  {# Visible label and naming rule. #}
+  <form hx-post="/clusters" hx-target="body" hx-swap="outerHTML">
+    <label for="name" class="form-label">Cluster name</label>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="new-cluster-name">
+        <input
+          type="text"
+          id="name"
+          name="name"
+          class="form-control"
+          required
+          maxlength="32"
+          pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+          title="Lowercase letters, digits and hyphens"
+          placeholder="e.g. my-project"
+          aria-describedby="name-help clusters-left-help"
+          value="{{ form_name or '' }}"
+        />
+      </div>
+      {% if clusters_left > 0 %}
+      <button type="submit" class="btn btn-primary">{{ icon("plus") }} create cluster</button>
+      {% else %}
+      {# A disabled button gets no hover events. #}
+      <span class="d-inline-block" tabindex="0" title="{{ texts.create_disabled_reason(cluster_quota) }}">
+        <button type="submit" class="btn btn-primary" disabled>{{ icon("plus") }} create cluster</button>
+      </span>
+      {% endif %}
     </div>
-    <button type="submit" class="btn btn-primary">{{ icon("plus") }} create cluster</button>
+    <div id="name-help" class="form-text">
+      Up to 32 lowercase letters, digits and hyphens; starts and ends with a letter or digit.
+    </div>
+    <div id="clusters-left-help" class="form-text">
+      {{ texts.clusters_left_help(clusters_left, cluster_quota) }}
+    </div>
   </form>
 </div>
+{% endif %}
 
 <div class="bento mb-4">
   <div class="px-3 px-sm-4 pt-3 pt-sm-4">
     <span class="bento__label">Your clusters</span>
+    <span class="d-lg-none ms-1">
+      {{ info_button("status-help", "What the statuses mean", "Status") }}
+      {% if perms.role_allows(Action.CREATE_CLUSTER) %}{{ info_button("actions-help", "What the actions do", "Actions") }}{% endif %}
+    </span>
   </div>
   {% include "components/cluster_list.html" %}
 </div>
@@ -37,11 +74,35 @@
 <div class="bento">
   <div class="px-3 px-sm-4 pt-3 pt-sm-4">
     <span class="bento__label">Clusters shared with you</span>
+    <p class="small text-body-secondary mt-1 mb-0">{{ texts.shared_intro() }}</p>
   </div>
   {% include "components/shared_cluster_list.html" %}
 </div>
 
-{# Manage-users modal: body is loaded via htmx by each row's "Manage users" button. #}
+{# Popovers of the info buttons inside the polled lists live out here, so the 5s poll doesn't affect them. #}
+
+{% call info_popover("status-help", "What the statuses mean", "/guides#cluster-status") %}
+  {{ texts.status_list() }}
+  <p class="mb-0">{{ texts.status_hover_hint() }}</p>
+{% endcall %}
+
+{% if perms.role_allows(Action.CREATE_CLUSTER) %}
+{% call info_popover("actions-help", "What the actions do", "/guides#managing-your-cluster", wide=True) %}
+  {{ texts.actions_list() }}
+  <p class="mb-0">{{ texts.actions_hint() }}</p>
+{% endcall %}
+{% endif %}
+{% call info_popover("expiry-help", "Expiry and Keep alive", "/guides#cluster-expiration") %}
+  {{ texts.expiry_help() }}
+{% endcall %}
+
+{% if shared_grouped %}
+{% call info_popover("attention-help", "Needs attention", "/guides#cluster-expiration") %}
+  {{ texts.needs_attention_help() }}
+{% endcall %}
+{% endif %}
+
+{# "Manage members" modal: body is loaded via htmx by each row's "Manage members" button. #}
 <div class="modal fade" id="member-modal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable">
     <div class="modal-content">

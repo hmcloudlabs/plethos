@@ -4,19 +4,27 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from auth import User, require_user
+from auth import User, get_permissions, require, require_user
 from config import config
+from kube.authz_service import AuthzService, get_authz_service
 from kube.settings_service import SettingsService, get_settings_service
 from kube.vclusterclaim_model import ExpiryAnnotation, VClusterClaim
 from kube.vclusterclaim_repository import VClusterClaimAlreadyExistsError, VolumeExportError
-from kube.vclusterclaim_service import (
-    AccessType,
-    VClusterClaimUserService,
-)
+from kube.vclusterclaim_service import ActionNotAllowedError, VClusterClaimUserService
 from mailer import EmailDeliveryError, send_email
-from shared.vclusterclaim import State
+from permissions import Action, Permissions, Reason
+from roles import Role
+from shared.vclusterclaim import Phase, State
 from templating import templates
-from utils import FlashLevel, app_host, is_valid_email, pop_flash, set_flash
+from utils import (
+    KUBECONFIG_NOT_READY_MESSAGE,
+    NO_VOLUME_DATA_MESSAGE,
+    FlashLevel,
+    app_host,
+    is_valid_email,
+    pop_flash,
+    set_flash,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -27,13 +35,13 @@ def get_vcc_user_service() -> VClusterClaimUserService:
     return VClusterClaimUserService()
 
 
-def _owned_claim_or_404(
-    vcc_service: VClusterClaimUserService, object_name: str, sub: str
+def _claim_or_404(
+    vcc_service: VClusterClaimUserService, object_name: str, perms: Permissions, action: Action
 ) -> VClusterClaim:
-    """Fetch a claim the user owns, or raise 404 (used by the owner-only member panel)."""
+    """Fetch a claim the user may do `action` on, or raise 404 (used by the member panel)."""
 
     claim = vcc_service.get(object_name)
-    if claim is None or claim.access_for(sub) is not AccessType.OWNER:
+    if claim is None or not perms.can(action, claim):
         raise HTTPException(status_code=404, detail="Cluster not found.")
     return claim
 
@@ -79,11 +87,14 @@ def _check_team_quota(
     return None
 
 
-def _pending_renewal(claims: list[VClusterClaim]) -> dict[str, dict]:
+def _pending_renewal(
+    claims: list[VClusterClaim], settings_service: SettingsService | None = None
+) -> dict[str, dict]:
     """
     VClusterClaims the expiry job has flagged as needing renewal, mapped to their deletion date and whether they've already expired.
     """
 
+    settings_service = settings_service or SettingsService()
     result = {}
     for c in claims:
         has_expired = ExpiryAnnotation.EXPIRED in c.annotations
@@ -93,11 +104,76 @@ def _pending_renewal(claims: list[VClusterClaim]) -> dict[str, dict]:
             or ExpiryAnnotation.DELETION_WARNING in c.annotations
         ):
             continue
+        expires_at = c.expires_at(settings_service.expiry_period_days(c.spec.owner_email))
         result[c.object_name] = {
-            "date": (c.expires_at + timedelta(days=config.grace_period_days)).strftime("%Y-%m-%d"),
+            "date": (expires_at + timedelta(days=config.grace_period_days)).strftime("%Y-%m-%d"),
             "expired": has_expired,
         }
     return result
+
+
+def _attention_names(
+    claims: list[VClusterClaim], pending_renewal: dict[str, dict], perms: Permissions
+) -> set[str]:
+    """
+    Object names of the claims that are in error, flagged by the expiry job or locked because
+    their owner is suspended. A cluster that just sleeps doesn't count.
+    """
+
+    return {
+        c.object_name
+        for c in claims
+        if c.status.phase == Phase.ERROR or c.object_name in pending_renewal or perms.is_frozen(c)
+    }
+
+
+def needs_attention(claims: list[VClusterClaim], perms: Permissions) -> set[str]:
+    """Object names of the claims a lecturer should look at."""
+
+    return _attention_names(claims, _pending_renewal(claims), perms)
+
+
+_SHARED_ATTENTION_ONLY_KEY = "shared_attention_only"
+
+
+def _shared_attention_only(request: Request, requested: bool | None) -> bool:
+    """
+    Whether the shared clusters are filtered down to the ones needing attention.
+    """
+
+    if requested is not None:
+        request.session[_SHARED_ATTENTION_ONLY_KEY] = requested
+
+    return bool(request.session.get(_SHARED_ATTENTION_ONLY_KEY, False))
+
+
+def _shared_list_context(
+    request: Request,
+    perms: Permissions,
+    shared: list[VClusterClaim],
+    pending_renewal: dict[str, dict],
+    attention: bool | None,
+) -> dict:
+    """
+    Template context of the shared clusters table. Lecturers and admins get it grouped by owner and
+    can filter it down to the clusters needing attention, everyone else gets the plain table.
+    """
+
+    grouped = perms.can(Action.VIEW_TEACHING_OVERVIEW)
+    attention_names = _attention_names(shared, pending_renewal, perms)
+    attention_only = grouped and _shared_attention_only(request, attention)
+
+    visible = [c for c in shared if c.object_name in attention_names] if attention_only else shared
+    if grouped:
+        visible = sorted(visible, key=lambda c: (c.spec.owner_email.lower(), c.spec.name))
+
+    return {
+        "shared_vcluster_claims": visible,
+        "shared_total": len(shared),
+        "shared_attention_names": attention_names,
+        "shared_grouped": grouped,
+        "shared_attention_only": attention_only,
+    }
 
 
 def _public_urls(claims: list[VClusterClaim]) -> dict[str, str | None]:
@@ -112,14 +188,20 @@ def _public_urls(claims: list[VClusterClaim]) -> dict[str, str | None]:
 def _render_clusters(
     request: Request,
     user: User,
+    perms: Permissions,
     vcc_service: VClusterClaimUserService,
+    settings_service: SettingsService,
     *,
     flash: tuple[str, FlashLevel] | None = None,
     form_name: str = "",
     status_code: int = 200,
+    attention: bool | None = None,
 ) -> HTMLResponse:
     owned = vcc_service.list_for_owner(user.sub)
     shared = vcc_service.list_shared_with(user.email)
+    pending_shared = _pending_renewal(shared)
+    # Shown in the "New cluster" card, so users don't only learn about the limit from an error
+    cluster_quota = settings_service.max_clusters_per_user(user.email)
     return templates.TemplateResponse(
         request,
         "clusters.html",
@@ -127,19 +209,25 @@ def _render_clusters(
             "title": "Clusters",
             "user": user,
             "vcluster_claims": owned,
-            "shared_vcluster_claims": shared,
-            "pending_renewal": _pending_renewal(owned) | _pending_renewal(shared),
+            **_shared_list_context(request, perms, shared, pending_shared, attention),
+            "pending_renewal": _pending_renewal(owned) | pending_shared,
             "public_urls": _public_urls(owned) | _public_urls(shared),
             "flash_message": flash[0] if flash else None,
             "flash_level": flash[1] if flash else None,
             "form_name": form_name,
+            "cluster_quota": cluster_quota,
+            "clusters_left": max(0, cluster_quota - len(owned)),
+            "expiry_days": settings_service.expiry_period_days(user.email),
         },
         status_code=status_code,
     )
 
 
 def _render_cluster_list(
-    request: Request, user: User, vcc_service: VClusterClaimUserService
+    request: Request,
+    user: User,
+    vcc_service: VClusterClaimUserService,
+    toast: tuple[str, FlashLevel] | None = None,
 ) -> HTMLResponse:
     """Self-refreshing table of the user's own clusters."""
 
@@ -148,32 +236,46 @@ def _render_cluster_list(
         request,
         "components/cluster_list.html",
         {
+            "user": user,
             "vcluster_claims": owned,
             "pending_renewal": _pending_renewal(owned),
             "public_urls": _public_urls(owned),
+            "toast": toast,
         },
     )
 
 
 def _render_shared_cluster_list(
-    request: Request, user: User, vcc_service: VClusterClaimUserService
+    request: Request,
+    user: User,
+    perms: Permissions,
+    vcc_service: VClusterClaimUserService,
+    attention: bool | None = None,
+    toast: tuple[str, FlashLevel] | None = None,
 ) -> HTMLResponse:
     """Self-refreshing table of clusters shared with the user."""
 
     shared = vcc_service.list_shared_with(user.email)
+    pending_shared = _pending_renewal(shared)
     return templates.TemplateResponse(
         request,
         "components/shared_cluster_list.html",
         {
-            "shared_vcluster_claims": shared,
-            "pending_renewal": _pending_renewal(shared),
+            "user": user,
+            **_shared_list_context(request, perms, shared, pending_shared, attention),
+            "pending_renewal": pending_shared,
             "public_urls": _public_urls(shared),
+            "toast": toast,
         },
     )
 
 
 def _render_after_action(
-    request: Request, user: User, vcc_service: VClusterClaimUserService
+    request: Request,
+    user: User,
+    perms: Permissions,
+    vcc_service: VClusterClaimUserService,
+    toast: tuple[str, FlashLevel] | None = None,
 ) -> HTMLResponse:
     """Re-render whichever table triggered the action (owned vs shared).
 
@@ -181,22 +283,80 @@ def _render_after_action(
     ever show the caller's own data, so this just picks the right fragment.
     """
     if request.headers.get("HX-Target") == "shared-cluster-list":
-        return _render_shared_cluster_list(request, user, vcc_service)
-    return _render_cluster_list(request, user, vcc_service)
+        return _render_shared_cluster_list(request, user, perms, vcc_service, toast=toast)
+    return _render_cluster_list(request, user, vcc_service, toast=toast)
+
+
+def _action_toast(claim: VClusterClaim | None, what_happens: str) -> tuple[str, FlashLevel]:
+    """Success toast for a row action, or an error if the cluster is gone or inaccessible."""
+
+    if claim is None:
+        return "This cluster no longer exists or you no longer have access to it.", "error"
+
+    return f"Cluster '{claim.spec.name}' {what_happens}.", "success"
+
+
+def _keep_alive_refused_message(error: ActionNotAllowedError) -> str:
+    """Why a keep-alive link didn't renew the cluster."""
+
+    name = error.claim.spec.name
+    if error.reason == Reason.FROZEN:
+        return (
+            f"Cluster '{name}' is locked because its owner's account is restricted, "
+            "so it can't be kept alive."
+        )
+    if error.reason == Reason.RULES_UNAVAILABLE:
+        return f"Cluster '{name}' couldn't be kept alive right now. Please try again later."
+
+    return f"Cluster '{name}' can't be kept alive with this link."
+
+
+def _invitable_lecturers(
+    claim: VClusterClaim, authz_service: AuthzService
+) -> tuple[list[str], bool]:
+    """
+    Lecturers the owner can still invite, and whether there is any lecturer besides the owner at
+    all.
+    """
+
+    owner = claim.spec.owner_email.lower()
+    members = {member.email.lower() for member in claim.spec.members}
+    others = [
+        email
+        for email, role in authz_service.list_roles().items()
+        if role == Role.LECTURER and email != owner
+    ]
+    return sorted(email for email in others if email not in members), bool(others)
 
 
 def _render_member_panel(
-    request: Request, claim: VClusterClaim, *, error: str | None = None, message: str | None = None
+    request: Request,
+    user: User,
+    claim: VClusterClaim,
+    authz_service: AuthzService,
+    settings_service: SettingsService,
+    *,
+    error: str | None = None,
+    message: str | None = None,
 ) -> HTMLResponse:
-    """The manage-users modal body."""
+    """The manage-members modal body."""
 
+    # Shown below the invite forms, so users don't only learn about the limit from an error
+    team_quota = settings_service.max_team_size(claim.spec.owner_email)
+    lecturers, any_other_lecturer = _invitable_lecturers(claim, authz_service)
     return templates.TemplateResponse(
         request,
         "components/member_panel.html",
         {
+            "user": user,
+            "claim": claim,
             "object_name": claim.object_name,
             "cluster_name": claim.spec.name,
             "members": claim.spec.members,
+            "lecturers": lecturers,
+            "any_other_lecturer": any_other_lecturer,
+            "team_quota": team_quota,
+            "members_left": max(0, team_quota - len(claim.spec.members)),
             "error": error,
             "message": message,
         },
@@ -206,18 +366,31 @@ def _render_member_panel(
 @router.get("/clusters", response_class=HTMLResponse)
 def clusters(
     request: Request,
+    attention: bool | None = None,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(get_permissions),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
+    settings_service: SettingsService = Depends(get_settings_service),
 ) -> HTMLResponse:
     flash = pop_flash(request)
     form_name = request.session.pop("flash_form_name", "")
-    return _render_clusters(request, user, vcc_service, flash=flash, form_name=form_name)
+    return _render_clusters(
+        request,
+        user,
+        perms,
+        vcc_service,
+        settings_service,
+        flash=flash,
+        form_name=form_name,
+        attention=attention,
+    )
 
 
 @router.get("/clusters/list", response_class=HTMLResponse)
 def clusters_list(
     request: Request,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(get_permissions),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
 ) -> HTMLResponse:
     return _render_cluster_list(request, user, vcc_service)
@@ -226,10 +399,12 @@ def clusters_list(
 @router.get("/clusters/shared/list", response_class=HTMLResponse)
 def shared_clusters_list(
     request: Request,
+    attention: bool | None = None,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(get_permissions),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
 ) -> HTMLResponse:
-    return _render_shared_cluster_list(request, user, vcc_service)
+    return _render_shared_cluster_list(request, user, perms, vcc_service, attention)
 
 
 @router.post("/clusters/{object_name}/sleep", response_class=HTMLResponse)
@@ -237,10 +412,12 @@ def sleep_cluster(
     object_name: str,
     request: Request,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.SLEEP)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
 ) -> HTMLResponse:
-    vcc_service.set_state(object_name, user.sub, user.email, State.SLEEPING)
-    return _render_after_action(request, user, vcc_service)
+    claim = vcc_service.set_state(object_name, perms, State.SLEEPING)
+    toast = _action_toast(claim, "is going to sleep")
+    return _render_after_action(request, user, perms, vcc_service, toast=toast)
 
 
 @router.post("/clusters/{object_name}/wake", response_class=HTMLResponse)
@@ -248,10 +425,12 @@ def wake_cluster(
     object_name: str,
     request: Request,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.WAKE)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
 ) -> HTMLResponse:
-    vcc_service.set_state(object_name, user.sub, user.email, State.RUNNING)
-    return _render_after_action(request, user, vcc_service)
+    claim = vcc_service.set_state(object_name, perms, State.RUNNING)
+    toast = _action_toast(claim, "is waking up")
+    return _render_after_action(request, user, perms, vcc_service, toast=toast)
 
 
 @router.post("/clusters/{object_name}/renew", response_class=HTMLResponse)
@@ -259,10 +438,12 @@ def renew_cluster(
     object_name: str,
     request: Request,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.RENEW)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
 ) -> HTMLResponse:
-    vcc_service.renew(object_name, user.sub, user.email)
-    return _render_after_action(request, user, vcc_service)
+    claim = vcc_service.renew(object_name, perms)
+    toast = _action_toast(claim, "marked as active")
+    return _render_after_action(request, user, perms, vcc_service, toast=toast)
 
 
 @router.post("/clusters/{object_name}/delete", response_class=HTMLResponse)
@@ -270,10 +451,12 @@ def delete_cluster(
     object_name: str,
     request: Request,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.DELETE)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
 ) -> HTMLResponse:
-    vcc_service.delete(object_name, user.sub)
-    return _render_cluster_list(request, user, vcc_service)
+    claim = vcc_service.delete(object_name, perms)
+    toast = _action_toast(claim, "is being deleted")
+    return _render_cluster_list(request, user, vcc_service, toast=toast)
 
 
 @router.get("/keep-alive/confirm", name="confirm_keep_alive")
@@ -281,10 +464,16 @@ def confirm_keep_alive(
     request: Request,
     token: str,
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
+    authz_service: AuthzService = Depends(get_authz_service),
 ) -> RedirectResponse:
     """Resets the cluster's inactivity clock from a signed keep-alive link."""
 
-    claim = vcc_service.confirm_keep_alive(token)
+    try:
+        claim = vcc_service.confirm_keep_alive(token, authz_service)
+    except ActionNotAllowedError as e:
+        set_flash(request, _keep_alive_refused_message(e), level="error")
+        return RedirectResponse("/clusters", status_code=303)
+
     if claim is None:
         set_flash(request, "This link is invalid or has expired.", level="error")
     else:
@@ -298,11 +487,12 @@ def download_kubeconfig(
     object_name: str,
     request: Request,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.CONNECT)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
 ) -> Response:
-    result = vcc_service.get_kubeconfig(object_name, user.sub, user.email)
+    result = vcc_service.get_kubeconfig(object_name, perms)
     if result is None:
-        set_flash(request, "Kubeconfig not available yet.", level="warning")
+        set_flash(request, KUBECONFIG_NOT_READY_MESSAGE, level="warning")
         return RedirectResponse("/clusters", status_code=303)
 
     display_name, kubeconfig = result
@@ -318,10 +508,11 @@ def download_data(
     object_name: str,
     request: Request,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.DOWNLOAD_DATA)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
 ) -> Response:
     try:
-        result = vcc_service.get_mounted_volume_contents(object_name, user.sub, user.email)
+        result = vcc_service.get_mounted_volume_contents(object_name, perms)
     except VolumeExportError:
         logger.exception(f"Data export of cluster '{object_name}' failed")
         set_flash(
@@ -330,7 +521,7 @@ def download_data(
         return RedirectResponse("/clusters", status_code=303)
 
     if result is None:
-        set_flash(request, "No data available to download.", level="warning")
+        set_flash(request, NO_VOLUME_DATA_MESSAGE, level="warning")
         return RedirectResponse("/clusters", status_code=303)
 
     display_name, data = result
@@ -346,10 +537,13 @@ def cluster_members(
     object_name: str,
     request: Request,
     user: User = Depends(require_user),
+    perms: Permissions = Depends(get_permissions),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
+    authz_service: AuthzService = Depends(get_authz_service),
+    settings_service: SettingsService = Depends(get_settings_service),
 ) -> HTMLResponse:
-    claim = _owned_claim_or_404(vcc_service, object_name, user.sub)
-    return _render_member_panel(request, claim)
+    claim = _claim_or_404(vcc_service, object_name, perms, Action.VIEW_MEMBERS)
+    return _render_member_panel(request, user, claim, authz_service, settings_service)
 
 
 @router.post("/clusters/{object_name}/members", response_class=HTMLResponse)
@@ -358,10 +552,12 @@ def invite_cluster_member(
     request: Request,
     email: str = Form(...),
     user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.MANAGE_MEMBERS)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
     settings_service: SettingsService = Depends(get_settings_service),
+    authz_service: AuthzService = Depends(get_authz_service),
 ) -> HTMLResponse:
-    claim = _owned_claim_or_404(vcc_service, object_name, user.sub)
+    claim = _claim_or_404(vcc_service, object_name, perms, Action.MANAGE_MEMBERS)
     email = email.strip().lower()
 
     error: str | None = None
@@ -375,7 +571,17 @@ def invite_cluster_member(
 
     message: str | None = None
     if error is None:
-        result = vcc_service.invite_member(object_name, user.sub, email)
+        try:
+            result = vcc_service.invite_member(object_name, perms, email, authz_service)
+        except ActionNotAllowedError as e:
+            result = None
+            # The owner is told when the account is suspended.
+            if e.reason == Reason.RULES_UNAVAILABLE:
+                error = "Inviting isn't possible right now. Please try again later."
+            elif authz_service.get_role(email) == Role.SUSPENDED:
+                error = "This account is suspended, so it can't be invited."
+            else:
+                error = "This person's role doesn't allow joining clusters."
         if result is not None:
             claim, token = result
             accept_url = (
@@ -406,7 +612,9 @@ def invite_cluster_member(
             else:
                 message = f"Invite sent to {email}."
 
-    return _render_member_panel(request, claim, error=error, message=message)
+    return _render_member_panel(
+        request, user, claim, authz_service, settings_service, error=error, message=message
+    )
 
 
 @router.get("/invites/accept", name="accept_invite")
@@ -415,10 +623,20 @@ def accept_invite(
     token: str,
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
     settings_service: SettingsService = Depends(get_settings_service),
+    authz_service: AuthzService = Depends(get_authz_service),
 ) -> RedirectResponse:
     """Grants the invited email access. Doesn't require login - the signed token is the proof."""
 
-    claim = vcc_service.accept_invite(token, settings_service)
+    try:
+        claim = vcc_service.accept_invite(token, settings_service, authz_service)
+    except ActionNotAllowedError as e:
+        if e.reason == Reason.RULES_UNAVAILABLE:
+            message = "This invite couldn't be accepted right now. Please try again later."
+        else:
+            message = "This account has read-only access, so it can't join clusters."
+        set_flash(request, message, level="error")
+        return RedirectResponse("/clusters", status_code=303)
+
     if claim is None:
         set_flash(request, "This invite link is invalid or has expired.", level="error")
     else:
@@ -437,14 +655,17 @@ def remove_cluster_member(
     request: Request,
     email: str = Form(...),
     user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.MANAGE_MEMBERS)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
+    authz_service: AuthzService = Depends(get_authz_service),
+    settings_service: SettingsService = Depends(get_settings_service),
 ) -> HTMLResponse:
-    claim = vcc_service.remove_member(object_name, user.sub, email.strip().lower())
+    claim = vcc_service.remove_member(object_name, perms, email.strip().lower())
 
     if claim is None:
         raise HTTPException(status_code=404, detail="Cluster not found.")
 
-    return _render_member_panel(request, claim)
+    return _render_member_panel(request, user, claim, authz_service, settings_service)
 
 
 @router.post("/clusters")
@@ -452,6 +673,7 @@ def create_cluster(
     request: Request,
     name: str = Form(...),
     user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.CREATE_CLUSTER)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
     settings_service: SettingsService = Depends(get_settings_service),
 ) -> Response:

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "components/how_to_status.html" import status_badge, missing_note %}
+
+{% block content %}
+<div class="py-3 py-lg-4 page-text">
+  <div class="docs-content">
+    <p><a href="/how-tos">← All how-tos</a></p>
+    <h1>{{ how_to.title }}</h1>
+    <div class="how-to-status">
+      {{ status_badge(how_to) }}
+      {{ missing_note(how_to) }}
+    </div>
+    {{ how_to.body_html | safe }}
+  </div>
+</div>
+{% endblock %}

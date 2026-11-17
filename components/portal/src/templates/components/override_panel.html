@@ -11,8 +11,8 @@
   hx-swap="innerHTML"
 >
   <input type="email" name="email" class="form-control form-control-sm" placeholder="name@example.com" required />
-  <input type="number" name="{{ value_field }}" class="form-control form-control-sm" min="1" style="max-width: 5rem;" required />
-  <button type="submit" class="btn btn-sm btn-primary flex-shrink-0">{{ icon("plus") }}</button>
+  <input type="number" name="{{ value_field }}" class="form-control form-control-sm override-value" min="1" required />
+  <button type="submit" class="btn btn-sm btn-primary flex-shrink-0" title="Add override" aria-label="Add override">{{ icon("plus") }}</button>
 </form>
 
 {% if overrides %}
@@ -36,7 +36,7 @@
 </ul>
 {% else %}
 <div class="text-center text-body-secondary py-5">
-  <div class="mb-1" style="font-size: 1.5rem;">◇</div>
+  <div class="mb-1 empty-mark">◇</div>
   No overrides configured.
 </div>
 {% endif %}

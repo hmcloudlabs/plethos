@@ -27,8 +27,13 @@ rules:
     verbs: ["get", "create"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["plethos-portal-settings"]
+    resourceNames: ["plethos-portal-settings", "plethos-portal-authz-roles"]
     verbs: ["get", "update", "patch"]
+  # The permission rules are managed by Helm only; the portal reads them but can't change them.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["plethos-portal-authz-rules"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

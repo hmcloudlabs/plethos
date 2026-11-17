@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import cast
 
-from config import config
 from shared.vclusterclaim import GROUP, VClusterClaimSpec, VClusterClaimStatus
 
 
@@ -57,14 +56,16 @@ class VClusterClaim:
 
         return None
 
-    @property
-    def expires_at(self) -> datetime:
-        """When this VClusterClaim expires (EXPIRY_PERIOD_DAYS after its last renewal, or after creation if never renewed before)."""
+    def expires_at(self, expiry_period_days: float) -> datetime:
+        """
+        When this VClusterClaim expires (`expiry_period_days` after its last renewal, or after
+        creation if never renewed before).
+        """
 
         renewed_at = self.renewed_at or datetime.strptime(
             cast(str, self.creation_timestamp), "%Y-%m-%dT%H:%M:%SZ"
         ).replace(tzinfo=UTC)
-        return renewed_at + timedelta(days=config.expiry_period_days)
+        return renewed_at + timedelta(days=expiry_period_days)
 
     @property
     def renewed_at(self) -> datetime | None:

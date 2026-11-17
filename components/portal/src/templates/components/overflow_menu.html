@@ -1,0 +1,34 @@
+{% from "components/icons.html" import icon %}
+
+{#
+  "More actions" menu at the end of a cluster row
+#}
+{% macro overflow_menu() -%}
+<div class="dropdown">
+  <button
+    type="button"
+    class="btn btn-sm btn-outline-secondary"
+    title="More actions"
+    aria-label="More actions"
+    aria-expanded="false"
+    data-bs-toggle="dropdown"
+    data-bs-popper-config='{"strategy": "fixed"}'
+  >
+    {{ icon("more") }}
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    {{ caller() }}
+  </ul>
+</div>
+{%- endmacro %}
+
+{# A menu entry the cluster's current state does not allow: greyed out, with the reason written below
+   it (a title tooltip would not show, since the entry takes no pointer events). #}
+{% macro unavailable_item(label, reason) -%}
+<li>
+  <span class="dropdown-item-text dropdown-item--unavailable" aria-disabled="true">
+    {{ icon("lock") }} {{ label }}
+    <span class="d-block small">{{ reason }}</span>
+  </span>
+</li>
+{%- endmacro %}

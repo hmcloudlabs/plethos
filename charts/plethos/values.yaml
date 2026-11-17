@@ -18,6 +18,19 @@ vClusterApiBaseDomain: ""
 # Shared between portal and controller.
 exposedAppsBaseDomain: ""
 
+# When unused vClusters get put to sleep and deleted (see adr/002-vcluster-expiration-lifecycle.md).
+# Passed to the portal and the inactivity-check CronJob alike, which must agree on them.
+# The defaults match the portal's built-in ones.
+expiry:
+  # Days a cluster stays valid after its last renewal (owners with role suspended/default).
+  periodDays: 90
+  # Same, for owners with role lecturer or admin (teaching and demo clusters live longer).
+  lecturerPeriodDays: 180
+  # Days a cluster may stay asleep, unrenewed, before it's deleted.
+  gracePeriodDays: 60
+  # Days of advance notice before each of the two warning emails.
+  warningLeadDays: 7
+
 portal:
   image:
     repository: codeberg.org/hmcloudlabs/plethos-portal
@@ -45,9 +58,25 @@ portal:
   # Portal admin settings ConfigMap. These are initial defaults only: they are applied on the first
   # install, afterwards the live values (editable in the portal's admin UI) are kept on upgrades.
   settings:
-    adminEmails: "admin@example.com"
     maxVclustersPerUser: 5
+    # Cluster limit for lecturers and admins. Leave empty to give them the global limit.
+    maxVclustersLecturer: 10
     maxTeamSize: 5
+
+  # Access control (ConfigMaps plethos-portal-authz-roles and plethos-portal-authz-rules).
+  authz:
+    # Initial role assignments (email -> suspended | lecturer | admin; everyone else has the default role).
+    # Applied on the first install only; afterwards admins manage roles in the portal's admin UI and
+    # upgrades keep the live value.
+    userRoles: '{"admin@example.com":"admin"}'
+    # What each role may do. The defaults are in files/permission-rules.json; entries here are merged
+    # over them per action and field and rewritten on every upgrade, e.g. to let members delete:
+    #   permissionRules:
+    #     delete:
+    #       relations: ["owner", "member"]
+    # Some limits can't be lifted here: suspended users and clusters of suspended owners never get an
+    # action that changes anything, and admins always keep the admin panel and role management.
+    permissionRules: {}
 
   # OIDC configuration, override with yours
   oidc:
@@ -86,7 +115,9 @@ controller:
   transitionalReconciliationInterval: 10
 
 notifier:
-  # Daily inactivity check that flags/expires unused vClusters.
+  # Daily inactivity check that flags/expires unused vClusters. It runs the portal image and uses
+  # the portal's SMTP, baseUrl and supportEmail values and the portal secret to send its warning
+  # emails, plus the `expiry` values above for when to send them.
   schedule: "0 3 * * *"
 
 # Override the release-name-derived resource prefix (see templates/_helpers.tpl).

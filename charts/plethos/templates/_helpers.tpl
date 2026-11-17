@@ -38,7 +38,8 @@ a Secret you already manage.
 
 {{/*
 Env of the portal image, shared by the portal Deployment and the inactivity-check CronJob: the
-job signs keep-alive links the portal has to verify and sends email through the same SMTP server.
+job signs keep-alive links the portal has to verify, sends email through the same SMTP server and
+has to agree with the portal on the expiry periods.
 */}}
 {{- define "plethos.portal.env" -}}
 - name: VCLUSTERCLAIMS_NAMESPACE
@@ -94,4 +95,12 @@ job signs keep-alive links the portal has to verify and sends email through the 
       name: {{ include "plethos.portal.secretName" . }}
       key: SMTP_PASSWORD
       optional: true
+- name: EXPIRY_PERIOD_DAYS
+  value: {{ .Values.expiry.periodDays | quote }}
+- name: LECTURER_EXPIRY_PERIOD_DAYS
+  value: {{ .Values.expiry.lecturerPeriodDays | quote }}
+- name: GRACE_PERIOD_DAYS
+  value: {{ .Values.expiry.gracePeriodDays | quote }}
+- name: WARNING_LEAD_DAYS
+  value: {{ .Values.expiry.warningLeadDays | quote }}
 {{- end -}}

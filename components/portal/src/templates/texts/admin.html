@@ -1,0 +1,62 @@
+{#
+  Explanations for the admin panel. Import with
+  {% import "texts/admin.html" as admin_texts %}.
+#}
+{% from "components/icons.html" import icon %}
+{% import "texts/clusters.html" as cluster_texts %}
+
+{# What lowering a cluster limit does. Limits are only checked on create. #}
+{% macro cluster_limit_help() -%}
+Lowering it keeps existing clusters; people above the new limit can't create more until they're below it.
+{%- endmacro %}
+
+{# What lowering the team limit does. Checked on invite and on accepting an invite. #}
+{% macro team_limit_help() -%}
+Lowering it keeps existing members; nobody new can join a cluster until its team is below the limit.
+{%- endmacro %}
+
+{# What an override is. #}
+{% macro overrides_help() -%}
+An override sets the limit for one person. It wins over the default and over the lecturer limit;
+remove it with the trash icon to fall back to them.
+{%- endmacro %}
+
+{# Body of the "Remove owner" confirmation. #}
+{% macro remove_owner_confirm(email, clusters) -%}
+Remove '{{ email }}'? All {{ clusters }} of their cluster(s) will be permanently deleted. This does not
+block the person: they can create new clusters right away. To block them instead, set their role to
+suspended, which keeps their clusters but puts them to sleep.
+{%- endmacro %}
+
+{# Tooltip of the Logs button. #}
+{% macro logs_tooltip() -%}
+Logs of the vCluster control plane, not of the user's applications
+{%- endmacro %}
+
+{# Tooltip of the admin kubeconfig button. #}
+{% macro admin_kubeconfig_tooltip() -%}
+Download kubeconfig: full access to this person's cluster
+{%- endmacro %}
+
+{# What each action of the admin cluster list does. #}
+{% macro admin_actions_list() -%}
+<dl class="status-list">
+<dt>Sleep</dt><dd>{{ cluster_texts.sleep_action() }}</dd>
+<dt>Wake</dt><dd>{{ cluster_texts.wake_action() }}</dd>
+<dt>{{ icon("download") }} Kubeconfig</dt><dd>Full access to this person's cluster.</dd>
+<dt>{{ icon("archive") }} Data</dt><dd>Downloads the cluster's volumes as a <code>.tar</code>; the download is logged with your name and the owner's.</dd>
+<dt>Logs</dt><dd>Logs of the vCluster control plane, not of the user's applications.</dd>
+<dt>{{ icon("more") }} More actions</dt><dd><strong>Delete cluster</strong>, permanently and for every member.</dd>
+</dl>
+{%- endmacro %}
+
+{% macro admin_actions_hint() -%}
+Admins can act on every cluster, including locked ones of suspended owners. A greyed-out button with
+a lock isn't available right now; hover it to see why.
+{%- endmacro %}
+
+{# Tooltip of the "Suspended" badge in the admin cluster list. #}
+{% macro suspended_owner_tooltip() -%}
+The owner is suspended: in Plethos, only admins can act on this cluster. A kubeconfig downloaded
+earlier still works whenever the cluster is awake, so keep it asleep.
+{%- endmacro %}

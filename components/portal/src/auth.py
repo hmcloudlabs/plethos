@@ -9,6 +9,7 @@ the stable identifier used to scope a user's VClusterClaims. After login those
 claims are kept in the signed session cookie.
 """
 
+import logging
 from dataclasses import dataclass
 
 from authlib.integrations.starlette_client import OAuth
@@ -16,7 +17,10 @@ from fastapi import Depends
 from starlette.requests import Request
 
 from config import config
-from kube.settings_service import SettingsService, get_settings_service
+from kube.authz_service import AuthzService, get_authz_service
+from permissions import Action, Permissions
+
+logger = logging.getLogger(__name__)
 
 
 SSO_PROVIDER = "sso"
@@ -60,9 +64,6 @@ class User:
     def to_session(self) -> dict:
         return {"sub": self.sub, "email": self.email, "name": self.name}
 
-    def is_admin(self, settings_service: SettingsService | None = None) -> bool:
-        return (settings_service or SettingsService()).is_admin(self.email)
-
 
 class NotAuthenticatedError(Exception):
     """
@@ -72,7 +73,7 @@ class NotAuthenticatedError(Exception):
 
 class NotAuthorizedError(Exception):
     """
-    Raised by `require_admin` when a logged-in user is not an admin.
+    Raised by `require(action)` when the logged-in user's role doesn't allow the action.
     """
 
 
@@ -106,16 +107,67 @@ def require_user(request: Request) -> User:
     return user
 
 
-def require_admin(
-    request: Request, settings_service: SettingsService = Depends(get_settings_service)
-) -> User:
-    """FastAPI dependency: the logged-in user, but only if they're an admin."""
+def permissions_for(user: User, authz_service: AuthzService) -> Permissions:
+    """The `Permissions` of `user`, with their role and the rules read once."""
 
-    user = require_user(request)
-    if not user.is_admin(settings_service):
-        raise NotAuthorizedError()
+    return Permissions(
+        sub=user.sub,
+        email=user.email,
+        role=authz_service.get_role(user.email),
+        rules=authz_service.permission_rules(),
+        owner_role=authz_service.get_role,
+    )
 
-    return user
+
+_PERMISSIONS_STATE_KEY = "permissions"
+
+
+def get_permissions(
+    request: Request,
+    user: User = Depends(require_user),
+    authz_service: AuthzService = Depends(get_authz_service),
+) -> Permissions:
+    """
+    FastAPI dependency: the logged-in user's `Permissions`, built once per request and kept on
+    the request, so its templates use the same object (see `add_permissions`).
+    """
+
+    perms = permissions_for(user, authz_service)
+    setattr(request.state, _PERMISSIONS_STATE_KEY, perms)
+    return perms
+
+
+def add_permissions(request: Request) -> dict:
+    """
+    Template context processor which adds `perms` to every template. Pages that don't depend on
+    `get_permissions` get it built from the session here. If that fails (e.g. the Kubernetes API
+    is down while rendering an error page), `perms` is None and the page renders without it.
+    """
+
+    perms = getattr(request.state, _PERMISSIONS_STATE_KEY, None)
+    if perms is None and (user := get_session_user(request)) is not None:
+        try:
+            perms = permissions_for(user, AuthzService())
+        except Exception:
+            logger.warning("Could not resolve permissions for the template", exc_info=True)
+        setattr(request.state, _PERMISSIONS_STATE_KEY, perms)
+
+    return {"perms": perms}
+
+
+def require(action: Action):
+    """
+    FastAPI dependency: the logged-in user's `Permissions`, but only if their role allows `action`.
+    For an action on a cluster, the service still checks that specific cluster.
+    """
+
+    def _dependency(perms: Permissions = Depends(get_permissions)) -> Permissions:
+        if not perms.role_allows(action):
+            raise NotAuthorizedError()
+
+        return perms
+
+    return _dependency
 
 
 def add_csrf_token(request: Request):

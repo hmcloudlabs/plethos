@@ -1,5 +1,6 @@
 {% from "components/icons.html" import icon %}
 {% from "components/confirm_modal.html" import confirm_modal %}
+{% import "texts/admin.html" as admin_texts %}
 <div id="admin-owner-list" class="p-2 p-sm-3">
   {% if owners %}
   <div class="table-responsive">
@@ -30,7 +31,7 @@
               {{ confirm_modal(
                 id="remove-owner-modal-" ~ loop.index,
                 title="Remove owner?",
-                body="Remove '" ~ owner.email ~ "'? All " ~ owner.clusters ~ " of their cluster(s) will be permanently deleted.",
+                body=admin_texts.remove_owner_confirm(owner.email, owner.clusters),
                 confirm_label="Remove",
                 confirm_class="btn-danger",
                 hx_post="/admin/owners/delete",
@@ -47,7 +48,7 @@
   </div>
   {% else %}
   <div class="text-center text-body-secondary py-5">
-    <div class="mb-1" style="font-size: 1.5rem;">◇</div>
+    <div class="mb-1 empty-mark">◇</div>
     No owners yet.
   </div>
   {% endif %}

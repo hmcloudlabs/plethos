@@ -7,3 +7,7 @@
   </div>
 </div>
 {% endmacro %}
+
+{% macro oob_toast(message, level) %}
+<div hx-swap-oob="beforeend:#toast-container">{{ toast(message, level) }}</div>
+{% endmacro %}

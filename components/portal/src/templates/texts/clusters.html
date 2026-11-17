@@ -1,0 +1,219 @@
+{#
+  Explanations for the clusters screen. Import with
+  {% import "texts/clusters.html" as texts %}.
+#}
+{% from "components/icons.html" import icon %}
+
+{# What a cluster is for, its runtime and "Keep alive". #}
+{% macro cluster_purpose(expiry_days) -%}
+A cluster is your own Kubernetes environment: it works like any other cluster, with all the
+resources you know (Deployments, Services, Volumes, &hellip;) and the usual tools like
+<code>kubectl</code> and Helm. Create one per lecture or project and set up all its components in it.
+It runs for {{ '%g'|format(expiry_days) }} days; before that you get an email, and
+<strong>Keep alive</strong> renews it for another {{ '%g'|format(expiry_days) }} days from that day.
+<a href="/guides#cluster-expiration">More about expiry</a>
+{%- endmacro %}
+
+{# How many more clusters the user may create. #}
+{% macro clusters_left_help(clusters_left, cluster_quota) -%}
+{% if clusters_left > 0 -%}
+You can create {{ clusters_left }} more cluster{{ "s" if clusters_left != 1 }}.
+{%- else -%}
+You've reached your limit of {{ cluster_quota }} cluster{{ "s" if cluster_quota != 1 }}. Delete one to create a new one.
+{%- endif %}
+{%- endmacro %}
+
+{# Tooltip of the disabled create button at the limit. #}
+{% macro create_disabled_reason(cluster_quota) -%}
+You've reached your limit of {{ cluster_quota }} cluster{{ "s" if cluster_quota != 1 }}
+{%- endmacro %}
+
+{# What each status means. #}
+{% macro status_list() -%}
+<dl class="status-list">
+<dt>Pending</dt><dd>Waiting to be set up.</dd>
+<dt>Provisioning</dt><dd>Being set up, takes up to a minute.</dd>
+<dt>Running</dt><dd>Ready to use.</dd>
+<dt>Sleeping</dt><dd>Paused, your data is kept. Wake it to use it again.</dd>
+<dt>Sleeping&hellip; / Waking&hellip;</dt><dd>Going to sleep or starting up again.</dd>
+<dt>Error</dt><dd>Something went wrong. Hover the badge for details; if it stays, contact support.</dd>
+<dt>Deleting</dt><dd>Being removed.</dd>
+</dl>
+{%- endmacro %}
+
+{% macro status_hover_hint() -%}
+Hover a status badge to see the latest message from the platform.
+{%- endmacro %}
+
+{# "Manage members" dialog #}
+
+{# What members can do #}
+{% macro members_intro() -%}
+Members can do everything you can, except delete the cluster or change who has access: download the
+kubeconfig and work in the cluster, sleep, wake, keep it alive and download its data.
+<a href="/guides#sharing-a-cluster">More about sharing</a>
+{%- endmacro %}
+
+{# Help below the email field. #}
+{% macro member_email_help() -%}
+The address the person signs in to Plethos with. They get an email with a link to join.
+{%- endmacro %}
+
+{# Help below "Invite a lecturer". #}
+{% macro invite_lecturer_help() -%}
+Lecturers only see your cluster if you invite them.
+{%- endmacro %}
+
+{# Why the lecturer picker is empty. #}
+{% macro no_lecturer_to_invite(any_other_lecturer) -%}
+{% if any_other_lecturer %}All lecturers already have access{% else %}No other lecturers to invite{% endif %}
+{%- endmacro %}
+
+{# How many more members fit. #}
+{% macro members_left_help(members_left, team_quota) -%}
+{% if members_left > 0 -%}
+You can add {{ members_left }} more member{{ "s" if members_left != 1 }}.
+{%- else -%}
+This cluster has reached its limit of {{ team_quota }} member{{ "s" if team_quota != 1 }}. Remove one to invite someone else.
+{%- endif %}
+{%- endmacro %}
+
+{# Tooltip of the disabled invite buttons at the limit. #}
+{% macro invite_disabled_reason(team_quota) -%}
+This cluster has reached its limit of {{ team_quota }} member{{ "s" if team_quota != 1 }}
+{%- endmacro %}
+
+{# Line in the remove confirmation. #}
+{% macro remove_member_consequence(email) -%}
+Remove {{ email }}? They can no longer open this cluster in Plethos.
+{%- endmacro %}
+
+{# Expiry warning and "Keep alive". #}
+{% macro expiry_help() -%}
+<dl class="status-list">
+<dt>Expires soon</dt><dd>The cluster hasn't been renewed for a while. On its expiry date it is put to sleep, and on the date shown it is deleted with all its data.</dd>
+<dt>Expired</dt><dd>The cluster is asleep and will be deleted on the date shown.</dd>
+</dl>
+<p class="mb-0"><strong>Keep alive</strong> starts the cluster's full runtime again from today. An expired cluster stays asleep; click <strong>Wake</strong> afterwards to use it again.</p>
+{%- endmacro %}
+
+{# Tooltip of the "Keep alive" button. #}
+{% macro keep_alive_tooltip() -%}
+Starts this cluster's runtime again from today
+{%- endmacro %}
+
+{# Public URL ("Expose your application" dialog and the globe button) #}
+
+{# Tooltip of the globe button. #}
+{% macro public_url_label() -%}
+Public URL
+{%- endmacro %}
+
+{# Tooltip of the disabled globe button of a cluster taken over from the old portal. #}
+{% macro no_public_url_reason() -%}
+Clusters taken over from the old portal have no public URL
+{%- endmacro %}
+
+{# Why the Service has to be called `http` in `default` on port 80. #}
+{% macro http_service_help() -%}
+The platform has set up one route from your public URL into your cluster. It leads to the Service
+named <code>http</code> in the <code>default</code> namespace on port 80, so name, namespace and port
+have to match exactly. To serve several apps, point <code>http</code> at a reverse proxy.
+{%- endmacro %}
+
+{# What the platform shields and what it doesn't. #}
+{% macro public_url_scope() -%}
+Visitors only reach your <code>http</code> Service. Your cluster's API, your other Services and the
+platform behind it can't be reached through this URL.
+{%- endmacro %}
+
+{# Row actions #}
+
+{# Tooltip of the Kubeconfig button. #}
+{% macro kubeconfig_tooltip() -%}
+File that connects kubectl to this cluster
+{%- endmacro %}
+
+{# Second line in the More actions menu. #}
+{% macro data_entry_help() -%}
+Your volumes as a .tar; your YAML files (Kubernetes resource definitions) are not included.
+{%- endmacro %}
+
+{# Body of the sleep confirmation. #}
+{% macro sleep_confirm(name) -%}
+Put '{{ name }}' to sleep? Its workloads are stopped, but its data is preserved. Pods you started
+without a Deployment, StatefulSet or Job don't come back, and the public URL can't be reached while it
+sleeps.
+{%- endmacro %}
+
+{# Tooltip of the members button. #}
+{% macro members_tooltip() -%}
+Manage members: invite your team or a lecturer
+{%- endmacro %}
+
+{# Body of the delete confirmation. #}
+{% macro delete_confirm(name) -%}
+Delete cluster '{{ name }}'? All of its content will be permanently deleted, and its members lose access.
+{%- endmacro %}
+
+{# "Clusters shared with you" #}
+
+{# What is the shared list. #}
+{% macro shared_intro() -%}
+Clusters someone invited you to. You can use them, but not delete them or change who has access.
+{%- endmacro %}
+
+{# What "Needs attention" means  #}
+{% macro needs_attention_help() -%}
+Clusters that are in <strong>Error</strong>, expire soon or have already expired, or are
+<strong>Locked</strong> because their owner was suspended. A cluster that just sleeps isn't listed.
+Have a look, or remind the student: you and the student can both renew a cluster with
+<strong>Keep alive</strong>.
+{%- endmacro %}
+
+{# Tooltip of the "Locked" badge members see on a cluster of a suspended owner. #}
+{% macro locked_badge_tooltip() -%}
+The owner's account was restricted by an admin, so this cluster can't be used in Plethos for now.
+{%- endmacro %}
+
+{# Tooltip of the Sleep button. #}
+{% macro sleep_tooltip() -%}
+Pauses the cluster; its data is kept and Wake starts it again
+{%- endmacro %}
+
+{# Tooltip of the Wake button. #}
+{% macro wake_tooltip() -%}
+Starts the cluster again; takes about a minute
+{%- endmacro %}
+
+{# Tooltip of the "Visit" link in the public URL dialog. #}
+{% macro visit_tooltip() -%}
+Opens your app's public URL in a new tab
+{%- endmacro %}
+
+{# Sleep and Wake in the action lists. #}
+{% macro sleep_action() -%}
+Pauses the cluster; its data is kept. Pods without a Deployment, StatefulSet or Job don't come back.
+{%- endmacro %}
+
+{% macro wake_action() -%}
+Starts a sleeping cluster again; takes about a minute.
+{%- endmacro %}
+
+{# What each row action does. #}
+{% macro actions_list() -%}
+<dl class="status-list">
+<dt>Kubeconfig</dt><dd>Downloads the file that connects <code>kubectl</code> to this cluster.</dd>
+<dt>Sleep</dt><dd>{{ sleep_action() }}</dd>
+<dt>Wake</dt><dd>{{ wake_action() }}</dd>
+<dt>Keep alive</dt><dd>Only shown when the cluster expires soon; starts its runtime again from today.</dd>
+<dt>{{ icon("globe") }} Public URL</dt><dd>Shows the cluster's public URL and how to make your app reachable there.</dd>
+<dt>{{ icon("users") }} Manage members</dt><dd>Invite your team or a lecturer, or remove someone.</dd>
+<dt>{{ icon("more") }} More actions</dt><dd><strong>Download data</strong> (your volumes as a <code>.tar</code>) and <strong>Delete cluster</strong>.</dd>
+</dl>
+{%- endmacro %}
+
+{% macro actions_hint() -%}
+A greyed-out button with a lock isn't available right now; hover it to see why. Members of a shared
+cluster can't delete it or manage its members.
+{%- endmacro %}

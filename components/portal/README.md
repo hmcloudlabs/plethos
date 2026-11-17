@@ -20,13 +20,19 @@ Create the namespace (skip if the controller already created it):
 kubectl create namespace plethos-system
 ```
 
-Seed the settings `ConfigMap` the portal requires to start (admin emails, quotas) - replace
-`testuser@example.com` with your own for local admin access (see [Admin settings](#admin-settings)):
+Seed the `ConfigMap`s the portal requires to start (user roles, permission rules, quotas) - replace
+`admin@example.com` with your own for local admin access (see [Roles](#roles)). The example below
+covers one user per non-default role (`testuser@example.com` needs no entry, since unlisted users have the
+student (`default`) role). Run it from `components/portal`; the permission rules come from the chart's default file:
 
 ```bash
+kubectl create configmap plethos-portal-authz-roles -n plethos-system \
+  --from-literal=userRoles='{"admin@example.com":"admin","testuser2@example.com":"lecturer","testuser3@example.com":"suspended"}'
+kubectl create configmap plethos-portal-authz-rules -n plethos-system \
+  --from-file=permissionRules=../../charts/plethos/files/permission-rules.json
 kubectl create configmap plethos-portal-settings -n plethos-system \
-  --from-literal=adminEmails="testuser@example.com" \
   --from-literal=maxVclustersPerUser="5" \
+  --from-literal=maxVclustersLecturer="10" \
   --from-literal=maxTeamSize="5"
 ```
 
@@ -56,17 +62,18 @@ docker compose -f components/portal/dev-setup/docker-compose.yml up
 Keycloak runs at `http://localhost:9090`, matching the default `OIDC_ISSUER`. Seeded users
 (password matches the username, e.g. `admin`/`admin`):
 
-| User | Email |
-|---|---|
-| `admin` | `admin@example.com` |
-| `testuser` | `testuser@example.com` |
-| `testuser2` | `testuser2@example.com` |
+| User | Email | Role |
+|---|---|---|
+| `admin` | `admin@example.com` | Admin |
+| `testuser` | `testuser@example.com` | Student (default) |
+| `testuser2` | `testuser2@example.com` | Lecturer |
+| `testuser3` | `testuser3@example.com` | Suspended |
 
 A user's OIDC `sub` claim becomes `spec.ownerSubject` on every `VClusterClaim` they create - it's
 the stable identifier a claim is scoped to, not the email (which can change).
 
-"Admin" isn't an OIDC role - it's just membership in the `adminEmails` list in the
-`plethos-portal-settings` ConfigMap (see [Admin settings](#admin-settings)).
+Roles aren't OIDC roles - they're stored in the `userRoles` entry of the `plethos-portal-authz-roles`
+ConfigMap (see [Roles](#roles)).
 
 ## Features
 
@@ -79,16 +86,41 @@ the stable identifier a claim is scoped to, not the email (which can change).
 - Admins additionally get: every cluster across all users, with sleep/wake/delete/log access
   regardless of owner; an owners overview with bulk-delete; and the settings below
 
+## Roles
+
+What each role may do is defined by the permission rules in the `plethos-portal-authz-rules`
+ConfigMap, managed through the Helm values (`portal.authz.permissionRules`). The default rules,
+one per action, are in `charts/plethos/files/permission-rules.json`.
+
+Every user has exactly one role, resolved live on each request from the `userRoles` entry of the
+`plethos-portal-authz-roles` ConfigMap (lowercased email -> role) - not baked into the session, so a
+role change takes effect on the user's very next request, no re-login needed. A user with no entry
+defaults to student (`default`). `admin` manages every other user's role from the admin dashboard
+(`/admin/settings`); there's no UI path to grant the very first `admin` - that's seeded directly
+into the ConfigMap once.
+
+| Role | Scope |
+|---|---|
+| `suspended` | Read-only: can see clusters and shared clusters but can't create, act on (sleep/wake/delete/renew), download kubeconfig/data for, or manage members of any of them. Assigned explicitly by an admin - never the default. On sign-in the user lands on a home page that explains the read-only access and tells them to email the platform admins (`SUPPORT_EMAIL`). The clusters page carries the same notice, and the actions the role can't use are hidden. Their clusters are frozen (`Sleep`) for everyone: shared members can't act on them either and see them as "Locked". Setting the role in the admin panel puts all of the user's clusters to sleep. |
+| student (`default`) | Owns/manages their own vClusters. Default for anyone with no assigned role. |
+| `lecturer` | Same as student (`default`), plus a higher cluster limit (`maxVclustersLecturer`) and a longer expiry period (`LECTURER_EXPIRY_PERIOD_DAYS`). Deliberately has no access to the admin dashboard (`/admin`), so it can't see other users, their e-mail addresses, clusters, logs or roles. A lecturer sees a student's cluster only when the student shares it via the cluster's members (consent-based, revocable by the owner). To make that easy, the invite dialog offers every user with the `lecturer` role in a picker, so anyone who can invite sees the lecturers' e-mail addresses. The "shared with you" table is grouped by owner for lecturers, with an "All / Needs attention" filter (Error phase or flagged by the expiry job) and a matching hint on the home page. |
+| `admin` | Full admin: every cluster across every user (sleep/wake/delete/logs), the owners overview, and the settings below, including managing other users' roles. The only role with global visibility. |
+
+Everything under `/admin` requires `admin`; other roles get a 403 and don't see the admin link.
+
 ## Admin settings
 
-All portal-wide settings live in the `plethos-portal-settings` ConfigMap, edited through the admin
-dashboard (`/admin`), never directly:
+Quotas live in the `plethos-portal-settings` ConfigMap, roles in `plethos-portal-authz-roles`; both
+are edited through the admin dashboard (`/admin`), never directly. What each role may do is in
+`plethos-portal-authz-rules` (`permissionRules`), which only Helm writes (see
+`charts/plethos/values.yaml`, `portal.authz`):
 
 | Setting | Global key | Per-user override key |
 |---|---|---|
 | Max vClusters per user | `maxVclustersPerUser` | `maxVclustersPerUserOverrides` (email -> int) |
+| Max vClusters per lecturer (also applies to `admin`) | `maxVclustersLecturer` (optional, falls back to the global limit when unset or empty) | - (a per-user override above still wins) |
 | Max team size (shared members) | `maxTeamSize` | `maxTeamSizeOverrides` (email -> int) |
-| Admin emails | `adminEmails` | - |
+| User roles (in `plethos-portal-authz-roles`) | `userRoles` (email -> role) | - |
 
 ## Cluster expiry
 
@@ -104,6 +136,11 @@ from there:
 2. On the expiry date itself, it puts the cluster to sleep and emails the owner that it did, in case the first warning was missed.
 3. `WARNING_LEAD_DAYS` before the end of the `GRACE_PERIOD_DAYS` that follows, it emails a further warning that the cluster will be deleted.
 4. At the end of the grace period, it deletes the VClusterClaim and therefore the cluster.
+
+`EXPIRY_PERIOD_DAYS` is the period for `suspended` and student (`default`) owners. For `lecturer` and `admin`
+owners it's `LECTURER_EXPIRY_PERIOD_DAYS` instead. The job resolves
+the owner's role on every run, so a demoted lecturer's clusters fall back to the regular period,
+but they still go through both warning stages first and are never deleted unwarned.
 
 Clicking the keep-alive link in any of these emails is the *only* thing that renews a claim -
 other portal actions (waking, editing members, etc.) don't. A VClusterClaim is never deleted
@@ -133,7 +170,7 @@ that path to survive pod restarts.
 | `VCLUSTERCLAIMS_NAMESPACE` | `plethos-system` | Namespace holding `VClusterClaim` resources, must match the controller's `VCLUSTERCLAIMS_NAMESPACE` |
 | `EXPOSED_APPS_BASE_DOMAIN` | _(unset)_ | Only used to display each cluster's public app host, `<vcluster>.<EXPOSED_APPS_BASE_DOMAIN>` (must match the controller's value) |
 | `CACHE_TTL_SECONDS` | `3.0` | TTL for the in-process caches (claim lists, settings) |
-| `SUPPORT_EMAIL` | _(unset)_ | Contact address shown in the footer. Left blank, no contact link is shown |
+| `SUPPORT_EMAIL` | _(unset)_ | Contact address shown in the footer and on the read-only home page (the `mailto:` link telling a `suspended` user whom to email). Left blank, no contact link is shown |
 | `SUPPORTED_VCLUSTER_VERSIONS` | `0.35.0` | Must match the controller's value, the portal always provisions the highest version |
 | `SMTP_HOST` | `localhost` | SMTP server for sending member-invite and keep-alive emails (mailpit default) |
 | `SMTP_PORT` | `1025` | SMTP server port (mailpit default) |
@@ -142,8 +179,13 @@ that path to survive pod restarts.
 | `SMTP_FROM_ADDRESS` | `plethos@example.com` | `From` address on invite/keep-alive emails |
 | `PORTAL_URL` | `http://localhost:8000` | Absolute base URL for links in emails sent outside a request (the cluster expiry job's keep-alive links) |
 | `EXPIRY_PERIOD_DAYS` | `90` | Days a claim stays valid since it was last renewed before it expires and is put to sleep (see [Cluster expiry](#cluster-expiry)) |
+| `LECTURER_EXPIRY_PERIOD_DAYS` | `180` | Same as `EXPIRY_PERIOD_DAYS`, but for claims owned by a `lecturer` or `admin` |
 | `GRACE_PERIOD_DAYS` | `60` | Days a claim may stay asleep, unrenewed, before it's deleted |
 | `WARNING_LEAD_DAYS` | `7` | Days of advance notice before each of the two warning emails (before sleep, before deletion) |
+
+The four expiry variables above must be identical for the portal and the expiry job. The Helm chart
+sets both from the `expiry.*` values (`periodDays`, `lecturerPeriodDays`, `gracePeriodDays`,
+`warningLeadDays`) in [`values.yaml`](../../charts/plethos/values.yaml).
 
 ## Testing
 

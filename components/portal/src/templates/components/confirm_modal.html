@@ -4,8 +4,10 @@
   Renders a Bootstrap confirm dialog (data-attribute driven, no custom JS) meant to
   replace hx-confirm's native browser confirm() popup. Pair a trigger button with
   data-bs-toggle="modal" data-bs-target="#{{ id }}" pointing at this macro's id.
+
+  link_href / link_label add a plain link below the body, e.g. "Export data first" in the delete dialog.
 #}
-{% macro confirm_modal(id, title, body, confirm_label, confirm_class, hx_post, hx_target, hx_swap="outerHTML", icon_name=none, hx_vals=none) %}
+{% macro confirm_modal(id, title, body, confirm_label, confirm_class, hx_post, hx_target, hx_swap="outerHTML", icon_name=none, hx_vals=none, hx_disabled_elt=none, hx_indicator=none, link_href=none, link_label=none) %}
 <div class="modal fade" id="{{ id }}" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
     <div class="modal-content">
@@ -13,7 +15,12 @@
         <h5 class="modal-title">{{ title }}</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
-      <div class="modal-body">{{ body }}</div>
+      <div class="modal-body">
+        {{ body }}
+        {% if link_href %}
+        <div class="mt-2"><a href="{{ link_href }}">{{ icon("archive") }} {{ link_label }}</a></div>
+        {% endif %}
+      </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
         <button
@@ -24,6 +31,8 @@
           {% if hx_vals %}hx-vals='{{ hx_vals }}'{% endif %}
           hx-target="{{ hx_target }}"
           hx-swap="{{ hx_swap }}"
+          {% if hx_disabled_elt %}hx-disabled-elt="{{ hx_disabled_elt }}"{% endif %}
+          {% if hx_indicator %}hx-indicator="{{ hx_indicator }}"{% endif %}
         >
           {% if icon_name %}{{ icon(icon_name) }}{% endif %} {{ confirm_label }}
         </button>

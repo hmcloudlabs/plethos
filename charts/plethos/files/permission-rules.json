@@ -1,0 +1,18 @@
+{
+  "view":                   {"min_role": "suspended", "relations": ["owner", "member"], "when_frozen": true},
+  "connect":                {"min_role": "default",   "relations": ["owner", "member"], "when_frozen": false},
+  "download_data":          {"min_role": "default",   "relations": ["owner", "member"], "when_frozen": false},
+  "sleep":                  {"min_role": "default",   "relations": ["owner", "member"], "when_frozen": false},
+  "wake":                   {"min_role": "default",   "relations": ["owner", "member"], "when_frozen": false},
+  "renew":                  {"min_role": "default",   "relations": ["owner", "member"], "when_frozen": false},
+  "delete":                 {"min_role": "default",   "relations": ["owner"],           "when_frozen": false},
+  "view_members":           {"min_role": "suspended", "relations": ["owner"],           "when_frozen": true},
+  "manage_members":         {"min_role": "default",   "relations": ["owner"],           "when_frozen": false},
+  "create_cluster":         {"min_role": "default"},
+  "join_cluster":           {"min_role": "default"},
+  "view_teaching_overview": {"min_role": "lecturer"},
+  "view_admin":             {"min_role": "admin"},
+  "operate_any_cluster":    {"min_role": "admin"},
+  "manage_settings":        {"min_role": "admin"},
+  "manage_roles":           {"min_role": "admin"}
+}

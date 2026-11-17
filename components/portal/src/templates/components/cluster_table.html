@@ -1,7 +1,22 @@
 {% from "components/icons.html" import icon %}
 {% from "components/confirm_modal.html" import confirm_modal %}
+{% from "components/overflow_menu.html" import overflow_menu, unavailable_item %}
+{% from "components/info_popover.html" import info_button, info_popover %}
+{% import "texts/clusters.html" as texts %}
 
-{% macro cluster_table(vcluster_claims, shared=False, list_id="cluster-list", empty_text="You don't have any clusters yet.", pending_renewal={}, public_urls={}) %}
+{% macro unavailable_action(reason, label=none, icon_name=none, aria_label=none) -%}
+<button
+  type="button"
+  class="btn btn-sm btn-unavailable"
+  aria-disabled="true"
+  title="{{ reason }}"
+  {% if aria_label %}aria-label="{{ aria_label }}"{% endif %}
+>
+  {{ icon("lock") }}{% if label %} {{ label }}{% else %}{{ icon(icon_name) }}{% endif %}
+</button>
+{%- endmacro %}
+{% macro cluster_table(vcluster_claims, shared=False, list_id="cluster-list", empty_text="You don't have any clusters yet.", empty_cta=False, pending_renewal={}, public_urls={}, group_by_owner=False, attention_names=()) %}
+{% set show_owner = shared and not group_by_owner %}
 {% if vcluster_claims %}
 <div class="table-responsive">
   <table class="table cluster-table table-stack align-middle">
@@ -9,20 +24,34 @@
       <col class="col-name" />
       <col class="col-status" />
       <col class="col-created" />
-      {% if shared %}<col class="col-owner" />{% endif %}
+      {% if show_owner %}<col class="col-owner" />{% endif %}
       <col class="col-actions" />
     </colgroup>
     <thead>
       <tr>
         <th>Name</th>
-        <th>Status</th>
+        <th>Status {{ info_button("status-help", "What the statuses mean") }}</th>
         <th>Created</th>
-        {% if shared %}<th>Owner</th>{% endif %}
-        <th class="text-end">Actions</th>
+        {% if show_owner %}<th>Owner</th>{% endif %}
+        {# Read-only accounts get no row actions, so nothing to explain #}
+        <th class="text-end">Actions{% if perms.role_allows(Action.CREATE_CLUSTER) %} {{ info_button("actions-help", "What the actions do") }}{% endif %}</th>
       </tr>
     </thead>
     <tbody>
       {% for vcluster_claim in vcluster_claims %}
+      {% if group_by_owner and loop.changed(vcluster_claim.spec.owner_email) %}
+      {% set owner_claims = vcluster_claims | selectattr("spec.owner_email", "equalto", vcluster_claim.spec.owner_email) | list %}
+      {% set owner_attention = owner_claims | selectattr("object_name", "in", attention_names) | list | length %}
+      <tr>
+        <th colspan="4" scope="colgroup" class="bg-body-tertiary fw-semibold">
+          {{ vcluster_claim.spec.owner_email }}
+          <span class="fw-normal text-body-secondary ms-1">{{ owner_claims | length }} cluster{{ "s" if owner_claims | length != 1 }}</span>
+          {% if owner_attention %}
+          <span class="badge text-bg-warning ms-2">{{ owner_attention }} need{{ "s" if owner_attention == 1 }} attention</span>
+          {% endif %}
+        </th>
+      </tr>
+      {% endif %}
       {% set obj = vcluster_claim.object_name %}
       {% set name = vcluster_claim.spec.name %}
       {% set phase = vcluster_claim.status.phase %}
@@ -33,7 +62,7 @@
       {% set needs_renewal = obj in pending_renewal %}
       {% set can_connect = phase in ['Running', 'Sleeping', 'Waking'] %}
       {% set public_url = public_urls.get(obj) %}
-      <tr>
+      <tr id="{{ list_id }}-row-{{ obj }}">
         <td class="cell-name text-body-secondary text-truncate" title="{{ name }}">{{ name }}</td>
         <td class="cell-status">
           {% if steady_running %}
@@ -57,58 +86,72 @@
           {% else %}
           <span class="text-body-secondary">-</span>
           {% endif %}
+          {# The expiry warning sits with the status, not in the actions. #}
+          {% if needs_renewal %}
+          {% set renewal = pending_renewal[obj] %}
+          <div class="expiry-note small mt-1">
+            {% if renewal.expired %}
+            Expired, will be deleted on {{ renewal.date }}
+            {% else %}
+            Expires soon, will be deleted on {{ renewal.date }}
+            {% endif %}
+            {{ info_button("expiry-help", "What expiry and Keep alive mean") }}
+          </div>
+          {% endif %}
         </td>
         <td class="cell-created text-body-secondary" data-label="Created">{{ vcluster_claim.creation_timestamp[:10] if vcluster_claim.creation_timestamp else "-" }}</td>
-        {% if shared %}
+        {% if show_owner %}
         <td class="cell-owner text-body-secondary text-truncate" data-label="Owner" title="{{ vcluster_claim.spec.owner_email }}">
           {{ vcluster_claim.spec.owner_email }}
         </td>
         {% endif %}
         <td class="cell-actions">
-          <div class="stack-actions d-flex flex-wrap gap-2 justify-content-end w-100">
+          <fieldset class="row-actions stack-actions d-flex flex-wrap align-items-center gap-2 justify-content-end w-100">
+            <span class="row-spinner spinner-border spinner-border-sm text-body-secondary" role="status">
+              <span class="visually-hidden">Working&hellip;</span>
+            </span>
+            {% if shared and perms.is_frozen(vcluster_claim) %}
+            <span
+              class="badge text-bg-secondary"
+              title="{{ texts.locked_badge_tooltip() }}"
+            >Locked</span>
+            {% else %}
+            {# A flagged cluster only offers Keep alive (and Delete below): waking an expired cluster
+               without renewing it would leave it running until it is deleted. #}
             {% if needs_renewal %}
-            {% set renewal = pending_renewal[obj] %}
-            <div class="d-flex flex-wrap gap-2 justify-content-end">
-              <span class="small" style="display: inline-flex; align-items: center; color: var(--red-600); background-color: rgba(var(--red-rgb), 0.10); padding: 0.15rem 0.4rem; border-radius: var(--radius); line-height: 1.3;">
-                {% if renewal.expired %}
-                This cluster expired and will be deleted at {{ renewal.date }}
-                {% else %}
-                This cluster will expire soon<br>and be deleted at {{ renewal.date }}
-                {% endif %}
-              </span>
-              <button
-                type="button"
-                class="btn btn-sm btn-danger"
-                title="Confirm you're still using this cluster"
-                hx-post="/clusters/{{ obj }}/renew"
-                hx-target="#{{ list_id }}"
-                hx-swap="outerHTML"
-              >
-                {{ icon("heart") }} Keep alive
-              </button>
-            </div>
+            {% if perms.can(Action.RENEW, vcluster_claim) %}
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              title="{{ texts.keep_alive_tooltip() }}"
+              hx-post="/clusters/{{ obj }}/renew"
+              hx-target="#{{ list_id }}"
+              hx-swap="morph:outerHTML"
+              hx-disabled-elt="closest fieldset"
+              hx-indicator="closest tr"
+            >
+              {{ icon("heart") }} Keep alive
+            </button>
+            {% endif %}
             {% else %}
 
-            <a
-              class="btn btn-sm btn-success {{ '' if can_connect else 'disabled' }}"
-              title="{{ 'Download kubeconfig' if can_connect else 'Available once the cluster is ready' }}"
-              {% if can_connect %}href="/clusters/{{ obj }}/kubeconfig"{% else %}aria-disabled="true" tabindex="-1"{% endif %}
-            >
+            {% if perms.can(Action.CONNECT, vcluster_claim) %}
+            {% if can_connect %}
+            <a class="btn btn-sm btn-primary" title="{{ texts.kubeconfig_tooltip() }}" href="/clusters/{{ obj }}/kubeconfig">
               {{ icon("download") }} Kubeconfig
             </a>
+            {% else %}
+            {{ unavailable_action("Available once the cluster is ready", label="Kubeconfig") }}
+            {% endif %}
+            {% endif %}
 
-            <a
-              class="btn btn-sm btn-warning {{ '' if steady_running else 'disabled' }}"
-              title="{{ 'Download mounted volume data' if steady_running else 'Available while the cluster is running' }}"
-              {% if steady_running %}href="/clusters/{{ obj }}/data"{% else %}aria-disabled="true" tabindex="-1"{% endif %}
-            >
-              {{ icon("archive") }} Data
-            </a>
-
-            {% if steady_running %}
+            {% set may_sleep = perms.can(Action.SLEEP, vcluster_claim) %}
+            {% set may_wake = perms.can(Action.WAKE, vcluster_claim) %}
+            {% if steady_running and may_sleep %}
             <button
               type="button"
               class="btn btn-sm btn-info"
+              title="{{ texts.sleep_tooltip() }}"
               data-bs-toggle="modal"
               data-bs-target="#sleep-modal-{{ obj }}"
             >
@@ -117,46 +160,60 @@
             {{ confirm_modal(
               id="sleep-modal-" ~ obj,
               title="Put cluster to sleep?",
-              body="Put '" ~ name ~ "' to sleep? Its workloads are stopped, but its data is preserved.",
+              body=texts.sleep_confirm(name),
               confirm_label="Sleep",
               confirm_class="btn-info",
               hx_post="/clusters/" ~ obj ~ "/sleep",
               hx_target="#" ~ list_id,
-              icon_name="moon"
+              hx_swap="morph:outerHTML",
+              icon_name="moon",
+              hx_disabled_elt="closest fieldset",
+              hx_indicator="closest tr"
             ) }}
-            {% elif steady_sleeping %}
+            {% elif steady_sleeping and may_wake %}
             <button
-              class="btn btn-sm btn-info"
+              class="btn btn-sm btn-warning"
+              title="{{ texts.wake_tooltip() }}"
               hx-post="/clusters/{{ obj }}/wake"
               hx-target="#{{ list_id }}"
-              hx-swap="outerHTML"
+              hx-swap="morph:outerHTML"
+              hx-disabled-elt="closest fieldset"
+              hx-indicator="closest tr"
             >
               {{ icon("sun") }} Wake
             </button>
-            {% else %}
-            <button class="btn btn-sm btn-info" disabled>
-              {% if state == 'Sleeping' %}{{ icon("moon") }} Sleep
-              {%- elif phase in ['Sleeping', 'Waking'] %}{{ icon("sun") }} Wake
-              {%- else %}{{ icon("moon") }} Sleep{% endif %}
-            </button>
+            {% elif may_sleep or may_wake %}
+            {{ unavailable_action(
+              "Not available in the cluster's current state",
+              label="Wake" if state != 'Sleeping' and phase in ['Sleeping', 'Waking'] else "Sleep"
+            ) }}
             {% endif %}
 
             {% if public_url %}
+            {% if is_taken_over_cluster(vcluster_claim.spec.v_cluster_version) %}
+            {# Shown disabled rather than left out, so the missing URL has a reason. #}
+            {{ unavailable_action(
+              texts.no_public_url_reason(),
+              icon_name="globe",
+              aria_label=texts.public_url_label()
+            ) }}
+            {% elif not can_connect %}
+            {{ unavailable_action(
+              "Available once the cluster is ready",
+              icon_name="globe",
+              aria_label=texts.public_url_label()
+            ) }}
+            {% else %}
             <button
               type="button"
-              class="btn btn-sm btn-secondary {{ '' if can_connect else 'disabled' }}"
-              title="{{ 'Expose application' if can_connect else 'Available once the cluster is ready' }}"
-              aria-label="Expose application"
-              {% if can_connect %}
+              class="btn btn-sm btn-success"
+              title="{{ texts.public_url_label() }}"
+              aria-label="{{ texts.public_url_label() }}"
               data-bs-toggle="modal"
               data-bs-target="#url-modal-{{ obj }}"
-              {% else %}
-              aria-disabled="true" tabindex="-1"
-              {% endif %}
             >
               {{ icon("globe") }}
             </button>
-            {% if can_connect %}
             <div class="modal fade" id="url-modal-{{ obj }}" tabindex="-1" aria-hidden="true">
               <div class="modal-dialog modal-lg">
                 <div class="modal-content">
@@ -173,13 +230,17 @@
                     <span class="bento__label">Public URL</span>
                     <div class="d-flex align-items-center gap-2 mt-1 mb-4 p-2 border rounded bg-body-tertiary">
                       <span class="flex-grow-1 text-truncate font-monospace small" title="{{ public_url }}">{{ public_url }}</span>
-                      <a class="btn btn-sm btn-secondary flex-shrink-0" href="{{ public_url }}" target="_blank" rel="noopener">
+                      <a class="btn btn-sm btn-secondary flex-shrink-0" href="{{ public_url }}" target="_blank" rel="noopener" title="{{ texts.visit_tooltip() }}">
                         {{ icon("arrow-up-right") }} Visit
                       </a>
                     </div>
 
                     <div class="docs-content">
                       <span class="bento__label">How to expose it</span>
+                      {{ info_button("http-help-" ~ obj, "Why this Service name, namespace and port") }}
+                      {% call info_popover("http-help-" ~ obj, "Why exactly this Service?", "/guides#exposing-an-application-publicly") %}
+                        {{ texts.http_service_help() }}
+                      {% endcall %}
                       <p class="mt-2">
                         Deploy your app inside the cluster and create a Service for it named <code>http</code> in the
                         <code>default</code> namespace, listening on port <code>80</code>. Set <code>--target-port</code>
@@ -189,6 +250,7 @@
                       <p>
                         Your app is usually reachable at the URL above within a few seconds of creating the Service.
                       </p>
+                      <p>{{ texts.public_url_scope() }}</p>
 
                       {% if not steady_running %}
                       <div class="alert alert-warning small py-2 mb-3">
@@ -206,16 +268,17 @@
             {% endif %}
             {% endif %}
 
-            {% if not shared %}
+            {% if perms.can(Action.MANAGE_MEMBERS, vcluster_claim) %}
             <button
               type="button"
-              class="btn btn-sm btn-secondary"
-              title="Manage users"
+              class="btn btn-sm btn-outline-secondary"
+              title="{{ texts.members_tooltip() }}"
+              aria-label="Manage members"
               data-bs-toggle="modal"
               data-bs-target="#member-modal"
               hx-get="/clusters/{{ obj }}/members"
               hx-target="#member-modal-body"
-              {# override the outerHTML swap inherited from #cluster-list, which would
+              {# override the morph swap inherited from #cluster-list, which would
                  otherwise replace (delete) the modal body the form needs to target #}
               hx-swap="innerHTML"
             >
@@ -225,34 +288,62 @@
 
             {% endif %}
 
-            {% if not shared %}
+            {% set may_data = perms.can(Action.DOWNLOAD_DATA, vcluster_claim) and not needs_renewal %}
+            {% set may_delete = perms.can(Action.DELETE, vcluster_claim) %}
             {% set can_delete = phase != 'Deleting' %}
-            <button
-              type="button"
-              class="btn btn-sm btn-danger"
-              title="Delete cluster"
-              aria-label="Delete cluster"
+            {% if may_data or may_delete %}
+            {% call overflow_menu() %}
+              {% if may_data %}
+              {% if steady_running %}
+              <li>
+                <a class="dropdown-item" href="/clusters/{{ obj }}/data" aria-describedby="data-help-{{ obj }}">
+                  {{ icon("archive") }} Download data
+                  <span id="data-help-{{ obj }}" class="dropdown-item__help d-block small text-body-secondary">{{ texts.data_entry_help() }}</span>
+                </a>
+              </li>
+              {% else %}
+              {{ unavailable_item("Download data", "Available while the cluster is running") }}
+              {% endif %}
+              {% endif %}
+              {% if may_data and may_delete %}<li><hr class="dropdown-divider" /></li>{% endif %}
+              {% if may_delete %}
               {% if can_delete %}
-              data-bs-toggle="modal"
-              data-bs-target="#delete-modal-{{ obj }}"
-              {% else %}disabled{% endif %}
-            >
-              {{ icon("trash") }}
-            </button>
-            {% if can_delete %}
+              <li>
+                <button
+                  type="button"
+                  class="dropdown-item dropdown-item--danger"
+                  data-bs-toggle="modal"
+                  data-bs-target="#delete-modal-{{ obj }}"
+                >
+                  {{ icon("trash") }} Delete cluster
+                </button>
+              </li>
+              {% else %}
+              {{ unavailable_item("Delete cluster", "This cluster is already being deleted") }}
+              {% endif %}
+              {% endif %}
+            {% endcall %}
+            {% endif %}
+            {% if may_delete and can_delete %}
             {{ confirm_modal(
               id="delete-modal-" ~ obj,
               title="Delete cluster?",
-              body="Delete cluster '" ~ name ~ "'? All of its content will be permanently deleted.",
+              body=texts.delete_confirm(name)
+                ~ (" To export its data first, wake it up." if steady_sleeping and perms.can(Action.DOWNLOAD_DATA, vcluster_claim) else ""),
               confirm_label="Delete",
               confirm_class="btn-danger",
+              link_href=("/clusters/" ~ obj ~ "/data") if steady_running and perms.can(Action.DOWNLOAD_DATA, vcluster_claim) else none,
+              link_label="Export data first",
               hx_post="/clusters/" ~ obj ~ "/delete",
               hx_target="#" ~ list_id,
-              icon_name="trash"
+              hx_swap="morph:outerHTML",
+              icon_name="trash",
+              hx_disabled_elt="closest fieldset",
+              hx_indicator="closest tr"
             ) }}
             {% endif %}
             {% endif %}
-          </div>
+          </fieldset>
         </td>
       </tr>
       {% endfor %}
@@ -263,6 +354,13 @@
 <div class="text-center text-body-secondary py-5">
   <img class="d-block mx-auto mb-3" src="{{ url_for('static', path='image/fish-empty.svg').path }}" alt="" width="120" />
   {{ empty_text }}
+
+  {% if empty_cta %}
+  <div class="d-flex flex-wrap justify-content-center gap-2 mt-3">
+    <a class="btn btn-sm btn-primary" href="#name">{{ icon("plus") }} Create your first cluster</a>
+    <a class="btn btn-sm btn-outline-secondary" href="/how-tos/gp-a2">{{ icon("help") }} How to get started</a>
+  </div>
+  {% endif %}
 </div>
 {% endif %}
 {% endmacro %}

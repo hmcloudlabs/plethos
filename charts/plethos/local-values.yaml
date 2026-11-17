@@ -23,9 +23,12 @@ portal:
   baseUrl: http://localhost:8000
 
   settings:
-    adminEmails: "testuser@example.com"
     maxVclustersPerUser: 5
+    maxVclustersLecturer: 10
     maxTeamSize: 5
+
+  authz:
+    userRoles: '{"admin@example.com":"admin","testuser2@example.com":"lecturer","testuser3@example.com":"suspended"}'
 
   oidc:
     # host.minikube.internal reaches the Keycloak from dev-setup/docker-compose.yml

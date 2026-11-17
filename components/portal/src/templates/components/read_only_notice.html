@@ -1,0 +1,19 @@
+{#
+  What a read-only account (role suspended) should do to get access. Shared by the read-only home page and the clusters page notice.
+#}
+{% macro read_only_contact(user) %}
+{% if config.support_email %}
+<p class="mb-3">
+  If you think this is a mistake or you need full access, send an email to the platform admins.
+  Please mention the address you sign in with.
+</p>
+<a class="btn btn-primary" href="mailto:{{ config.support_email }}?subject={{ ('Access request for ' ~ user.email) | urlencode }}">
+  email {{ config.support_email }}
+</a>
+{% else %}
+<p class="mb-0">
+  If you think this is a mistake or you need full access, contact the platform admins and mention the
+  address you sign in with.
+</p>
+{% endif %}
+{% endmacro %}

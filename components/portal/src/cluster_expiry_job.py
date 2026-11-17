@@ -4,6 +4,7 @@ from typing import cast
 
 from config import config
 from kube.client import load_kube_config
+from kube.settings_service import SettingsService
 from kube.vclusterclaim_model import ExpiryAnnotation, VClusterClaim
 from kube.vclusterclaim_repository import VClusterClaimRepository
 from logging_setup import setup_logging
@@ -15,10 +16,12 @@ from tokens import keep_alive_tokens
 logger = logging.getLogger(__name__)
 
 
-def check_inactive_clusters(repo: VClusterClaimRepository) -> None:
+def check_inactive_clusters(
+    repo: VClusterClaimRepository, settings_service: SettingsService
+) -> None:
     for claim in repo.list_all():
         try:
-            _check_vcluster_claim(repo, claim)
+            _check_vcluster_claim(repo, claim, settings_service)
         except EmailDeliveryError as e:
             logger.warning(
                 f"Failed to send warning email for cluster '{claim.object_name}'. Error:\n{e}"
@@ -29,7 +32,9 @@ def check_inactive_clusters(repo: VClusterClaimRepository) -> None:
             )
 
 
-def _check_vcluster_claim(repo: VClusterClaimRepository, claim: VClusterClaim) -> None:
+def _check_vcluster_claim(
+    repo: VClusterClaimRepository, claim: VClusterClaim, settings_service: SettingsService
+) -> None:
     renewed_at = claim.renewed_at or datetime.strptime(
         cast(str, claim.creation_timestamp), "%Y-%m-%dT%H:%M:%SZ"
     ).replace(tzinfo=UTC)
@@ -37,7 +42,9 @@ def _check_vcluster_claim(repo: VClusterClaimRepository, claim: VClusterClaim) -
 
     warning_lead = timedelta(days=config.warning_lead_days)
 
-    sleep_at = timedelta(days=config.expiry_period_days)
+    # Depends on the owner's current role, so a demoted lecturer's clusters fall back to the regular
+    # period but still get both warnings before they're deleted
+    sleep_at = timedelta(days=settings_service.expiry_period_days(claim.spec.owner_email))
     delete_at = sleep_at + timedelta(days=config.grace_period_days)
 
     has_sleep_warning = ExpiryAnnotation.SLEEP_WARNING in claim.annotations
@@ -131,7 +138,7 @@ def _send_warning_email(claim: VClusterClaim, *, subject: str, body_intro: str) 
 def main() -> None:
     setup_logging()
     load_kube_config()
-    check_inactive_clusters(VClusterClaimRepository())
+    check_inactive_clusters(VClusterClaimRepository(), SettingsService())
 
 
 if __name__ == "__main__":

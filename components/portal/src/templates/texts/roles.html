@@ -1,0 +1,24 @@
+{#
+  Explanations of the roles. Import with {% import "texts/roles.html" as role_texts %}.
+  They describe the default permission rules.
+#}
+
+{% macro role_table() -%}
+<table class="table table-sm role-table">
+<thead><tr><th>Role</th><th>Badge</th><th>What you can do</th></tr></thead>
+<tbody>
+<tr><td>default</td><td><em>(none)</em></td><td>Create clusters up to your limit, use them, share them with others and use clusters others shared with you.</td></tr>
+<tr><td>lecturer</td><td><strong>Lecturer</strong></td><td>Everything the default role can, plus more clusters that live longer (<strong>{{ '%g'|format(config.lecturer_expiry_period_days) }} days</strong>). Clusters students shared with you are grouped by student, with a <strong>Needs attention</strong> filter. A lecturer only sees a student's cluster after being invited to it.</td></tr>
+<tr><td>admin</td><td><strong>Admin</strong></td><td>Everything above, plus the admin panel: all clusters of all users, quotas and roles.</td></tr>
+<tr><td>suspended</td><td><strong>Suspended</strong></td><td>Read-only: all your clusters are put to sleep, and you can still see them and their members, but not create, change, wake or share anything. Clusters you shared are shown as <strong>Locked</strong> to their members.</td></tr>
+</tbody>
+</table>
+{%- endmacro %}
+
+{# For admins. #}
+{% macro role_admin_note() -%}
+A role is stored in Plethos, not in the HM account, and applies from the person's next click.
+<strong>suspended</strong> blocks the person: all their clusters are put to sleep, they keep read-only
+access, and the clusters they shared are locked for their members, so only admins can wake them. A
+kubeconfig downloaded earlier works again as soon as a cluster is awake.
+{%- endmacro %}

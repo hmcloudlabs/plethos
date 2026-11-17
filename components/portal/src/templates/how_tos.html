@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "components/how_to_status.html" import status_badge, missing_note %}
+
+{% block content %}
+<div class="py-3 py-lg-4 page-text">
+  <div class="docs-content">
+    <h1>How-tos</h1>
+    <p>Step-by-step guides for what you want to get done with Plethos. The badge next to each one
+      says whether it works today: <strong>Available</strong> (everything works),
+      <strong>Partly available</strong> (it works, but some steps describe things still coming) or
+      <strong>Planned</strong> (the main feature doesn't exist yet).</p>
+    <p>Not sure whether Plethos is the right tool for your task? The
+      <a href="https://kube.cs.hm.edu/en/">kube07 start page</a> gives an overview of all kube07
+      services.</p>
+
+    {% for phase, how_tos in phases %}
+    <h2>{{ phase }}</h2>
+    <ul class="how-to-list">
+      {% for how_to in how_tos %}
+      <li id="{{ how_to.id }}">
+        <a href="/how-tos/{{ how_to.id }}">{{ how_to.title }}</a>
+        {{ status_badge(how_to) }}
+        <p>{{ how_to.summary_html | safe }}</p>
+        {{ missing_note(how_to) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+
+    {% if perms and perms.can(Action.VIEW_ADMIN) %}
+    <h2 id="for-admins">For admins</h2>
+    <p>Only admins see this section.</p>
+    <ul class="how-to-list">
+      {% for how_to in admin_how_tos %}
+      <li id="{{ how_to.id }}">
+        <a href="/how-tos/{{ how_to.id }}">{{ how_to.title }}</a>
+        {{ status_badge(how_to) }}
+        <p>{{ how_to.summary_html | safe }}</p>
+        {{ missing_note(how_to) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

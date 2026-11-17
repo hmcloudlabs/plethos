@@ -5,7 +5,9 @@ from typing import cast
 from kubernetes import client
 
 from config import config
+from kube.authz_service import AuthzService
 from kube.client import core_v1_api
+from roles import is_teaching_role
 from ttl_cache import TTLCache
 
 logger = logging.getLogger(__name__)
@@ -18,23 +20,28 @@ _settings_cache: TTLCache[dict[str, str]] = TTLCache(config.cache_ttl_seconds)
 
 
 class _SettingsKey(StrEnum):
-    ADMIN_EMAILS = "adminEmails"
     MAX_VCLUSTERS_PER_USER = "maxVclustersPerUser"
     MAX_VCLUSTERS_PER_USER_OVERRIDES = "maxVclustersPerUserOverrides"
+    MAX_VCLUSTERS_LECTURER = "maxVclustersLecturer"
     MAX_TEAM_SIZE = "maxTeamSize"
     MAX_TEAM_SIZE_OVERRIDES = "maxTeamSizeOverrides"
 
 
 class SettingsService:
-    """Reads/writes the portal's admin-editable settings, backed by a single ConfigMap."""
+    """
+    Reads/writes the portal's admin-editable quotas, backed by a single ConfigMap. The roles are
+    in `AuthzService`, which is only asked whether someone gets the lecturer limits.
+    """
 
     def __init__(
         self,
         core_api: client.CoreV1Api | None = None,
         namespace: str | None = None,
+        authz_service: AuthzService | None = None,
     ) -> None:
         self._core = core_api or core_v1_api()
         self._namespace = namespace or config.claims_namespace
+        self._authz = authz_service or AuthzService(self._core, self._namespace)
 
     def _read_data(self) -> dict[str, str]:
         def fetch() -> dict[str, str]:
@@ -80,18 +87,40 @@ class SettingsService:
         self._patch_config({key: json.dumps(overrides)})
 
     def max_clusters_per_user(self, email: str | None = None) -> int:
+        """The cluster limit of `email`: an override, else the lecturer limit, else the default."""
+
         if email is not None:
-            override = self._get_overrides(_SettingsKey.MAX_VCLUSTERS_PER_USER_OVERRIDES).get(
-                email.strip().lower()
-            )
+            email = email.strip().lower()
+            override = self._get_overrides(_SettingsKey.MAX_VCLUSTERS_PER_USER_OVERRIDES).get(email)
             if override is not None:
                 return override
+
+            if is_teaching_role(self._authz.get_role(email)):
+                return self.max_clusters_lecturer()
 
         return int(self._require(_SettingsKey.MAX_VCLUSTERS_PER_USER))
 
     def set_max_clusters_per_user(self, max_clusters: int) -> None:
         self._patch_config({_SettingsKey.MAX_VCLUSTERS_PER_USER: str(max_clusters)})
         logger.info(f"Admin set max clusters per user to {max_clusters}")
+
+    def max_clusters_lecturer(self) -> int:
+        """Cluster limit of lecturers and admins."""
+
+        raw = self._read_data().get(_SettingsKey.MAX_VCLUSTERS_LECTURER)
+        return int(raw) if raw else self.max_clusters_per_user()
+
+    def set_max_clusters_lecturer(self, max_clusters: int) -> None:
+        self._patch_config({_SettingsKey.MAX_VCLUSTERS_LECTURER: str(max_clusters)})
+        logger.info(f"Admin set max clusters per lecturer to {max_clusters}")
+
+    def expiry_period_days(self, email: str) -> float:
+        """Days a cluster of `email` stays valid after its last renewal."""
+
+        if is_teaching_role(self._authz.get_role(email)):
+            return config.lecturer_expiry_period_days
+
+        return config.expiry_period_days
 
     def max_clusters_overrides(self) -> dict[str, int]:
         return self._get_overrides(_SettingsKey.MAX_VCLUSTERS_PER_USER_OVERRIDES)
@@ -126,30 +155,6 @@ class SettingsService:
             logger.info(f"Admin cleared max-team-size override for {email}")
         else:
             logger.info(f"Admin set max-team-size override for {email} to {max_team_size}")
-
-    def list_admins(self) -> list[str]:
-        raw = self._read_data().get(_SettingsKey.ADMIN_EMAILS, "")
-        return [e.strip().lower() for e in raw.split(",") if e.strip()]
-
-    def is_admin(self, email: str) -> bool:
-        return email.strip().lower() in self.list_admins()
-
-    def add_admin(self, email: str) -> None:
-        admins = self.list_admins()
-
-        email = email.strip().lower()
-        if email not in admins:
-            admins.append(email)
-
-        self._patch_config({_SettingsKey.ADMIN_EMAILS: ",".join(admins)})
-        logger.info(f"Admin access granted to {email}")
-
-    def remove_admin(self, email: str) -> None:
-        email = email.strip().lower()
-        self._patch_config(
-            {_SettingsKey.ADMIN_EMAILS: ",".join(a for a in self.list_admins() if a != email)}
-        )
-        logger.info(f"Admin access revoked from {email}")
 
 
 def get_settings_service() -> SettingsService:

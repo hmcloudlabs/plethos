@@ -47,6 +47,8 @@ class Config:
     portal_url: str = os.getenv("PORTAL_URL", "http://localhost:8000")
 
     expiry_period_days: float = float(os.getenv("EXPIRY_PERIOD_DAYS", "90"))
+
+    lecturer_expiry_period_days: float = float(os.getenv("LECTURER_EXPIRY_PERIOD_DAYS", "180"))
     grace_period_days: float = float(os.getenv("GRACE_PERIOD_DAYS", "60"))
     warning_lead_days: float = float(os.getenv("WARNING_LEAD_DAYS", "7"))
 

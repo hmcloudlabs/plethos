@@ -11,6 +11,6 @@ metadata:
   labels:
     {{- include "plethos.labels" . | nindent 4 }}
 data:
-  adminEmails: {{ dig "data" "adminEmails" .Values.portal.settings.adminEmails $existing | quote }}
   maxVclustersPerUser: {{ dig "data" "maxVclustersPerUser" .Values.portal.settings.maxVclustersPerUser $existing | quote }}
+  maxVclustersLecturer: {{ dig "data" "maxVclustersLecturer" .Values.portal.settings.maxVclustersLecturer $existing | quote }}
   maxTeamSize: {{ dig "data" "maxTeamSize" .Values.portal.settings.maxTeamSize $existing | quote }}

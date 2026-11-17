@@ -1,4 +1,6 @@
 {% from "components/icons.html" import icon %}
+{% from "components/info_popover.html" import info_button %}
+{% import "texts/admin.html" as admin_texts %}
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/toast.html" import toast %}
 <div id="admin-settings" class="p-2 p-sm-3">
@@ -28,6 +30,7 @@
         />
         <button type="submit" class="btn btn-primary flex-shrink-0">Save</button>
       </form>
+      <div class="form-text">{{ admin_texts.cluster_limit_help() }}</div>
       <button
         type="button"
         class="btn btn-link btn-sm text-body-secondary p-0 mt-1"
@@ -39,6 +42,26 @@
       >
         Manage overrides
       </button>
+      {{ info_button("overrides-help", "What an override is") }}
+
+      <span class="bento__label d-block mt-4">Max clusters per lecturer</span>
+      <form
+        class="d-flex gap-2 mt-2"
+        hx-post="/admin/settings/max-clusters-lecturer"
+        hx-target="#admin-settings"
+        hx-swap="outerHTML"
+      >
+        <input
+          type="number"
+          name="max_clusters_lecturer"
+          class="form-control"
+          min="1"
+          value="{{ max_clusters_lecturer }}"
+          required
+        />
+        <button type="submit" class="btn btn-primary flex-shrink-0">Save</button>
+      </form>
+      <div class="form-text">Also applies to admins. A per-user override still wins. {{ admin_texts.cluster_limit_help() }}</div>
 
       <span class="bento__label d-block mt-4">Max shared members per cluster</span>
       <form
@@ -57,6 +80,7 @@
         />
         <button type="submit" class="btn btn-primary flex-shrink-0">Save</button>
       </form>
+      <div class="form-text">{{ admin_texts.team_limit_help() }}</div>
       <button
         type="button"
         class="btn btn-link btn-sm text-body-secondary p-0 mt-1"
@@ -68,60 +92,69 @@
       >
         Manage overrides
       </button>
+      {{ info_button("overrides-help", "What an override is") }}
     </div>
 
     <div class="col-12 col-lg-7">
-      <div class="d-flex flex-column" style="height: 18rem;">
-        <span class="bento__label">Admins</span>
+      <div class="d-flex flex-column role-panel">
+        <span><span class="bento__label">User roles</span> {{ info_button("roles-help", "What the roles may do") }}</span>
+        <div class="form-text mt-0">Only users with a <strong>non-default</strong> role are listed.</div>
 
         <form
+          id="role-form"
           class="d-flex gap-2 mt-2 mb-3"
-          hx-post="/admin/settings/admins/add"
+          hx-post="/admin/settings/roles/set"
           hx-target="#admin-settings"
           hx-swap="outerHTML"
         >
           <input type="email" name="email" class="form-control" placeholder="name@example.com" required />
-          <button type="submit" class="btn btn-primary flex-shrink-0">{{ icon("plus") }} Add</button>
+          <select name="role" class="form-select role-select" required>
+            {% for role in roles %}
+            <option value="{{ role.value }}">{{ role.value | capitalize }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-primary flex-shrink-0">Set role</button>
         </form>
 
-        {% if admin_emails %}
-        <ul class="list-unstyled mb-0 flex-grow-1" style="overflow-y: auto; min-height: 0;">
-          {% for email in admin_emails %}
+        {% if user_roles %}
+        <ul class="list-unstyled mb-0 flex-grow-1 role-list">
+          {% for email, role in user_roles.items() | sort %}
           <li class="d-flex align-items-center justify-content-between py-2 border-bottom">
             <span class="text-body-secondary">{{ email }}</span>
-            {% if email == user.email | lower %}
-            <span class="badge text-bg-secondary flex-shrink-0" title="You can't remove your own admin access">
-              You
+            <span class="d-flex align-items-center gap-2 flex-shrink-0">
+              <span class="badge text-bg-secondary">{{ role.value | capitalize }}</span>
+              {% if email == user.email | lower %}
+              <span class="badge text-bg-secondary" title="You can't change your own role">You</span>
+              {% else %}
+              <button
+                type="button"
+                class="btn btn-sm btn-danger"
+                title="Reset to default"
+                data-bs-toggle="modal"
+                data-bs-target="#remove-role-modal-{{ loop.index }}"
+              >
+                {{ icon("reset") }}
+              </button>
+              {{ confirm_modal(
+                id="remove-role-modal-" ~ loop.index,
+                title="Reset role?",
+                body="Reset '" ~ email ~ "' back to the default role?",
+                confirm_label="Reset",
+                confirm_class="btn-danger",
+                hx_post="/admin/settings/roles/remove",
+                hx_target="#admin-settings",
+                hx_vals=({"email": email} | tojson),
+                icon_name="reset"
+              ) }}
+              {% endif %}
             </span>
-            {% else %}
-            <button
-              type="button"
-              class="btn btn-sm btn-danger flex-shrink-0"
-              title="Remove admin"
-              data-bs-toggle="modal"
-              data-bs-target="#remove-admin-modal-{{ loop.index }}"
-            >
-              {{ icon("trash") }}
-            </button>
-            {{ confirm_modal(
-              id="remove-admin-modal-" ~ loop.index,
-              title="Remove admin?",
-              body="Remove admin access for '" ~ email ~ "'? They will lose access to the admin panel immediately.",
-              confirm_label="Remove",
-              confirm_class="btn-danger",
-              hx_post="/admin/settings/admins/remove",
-              hx_target="#admin-settings",
-              hx_vals=({"email": email} | tojson),
-              icon_name="trash"
-            ) }}
-            {% endif %}
           </li>
           {% endfor %}
         </ul>
         {% else %}
         <div class="flex-grow-1 d-flex flex-column align-items-center justify-content-center text-body-secondary">
-          <div class="mb-1" style="font-size: 1.5rem;">◇</div>
-          No admins configured.
+          <div class="mb-1 empty-mark">◇</div>
+          No users with a non-default role.
         </div>
         {% endif %}
       </div>

@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 import re
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -10,7 +11,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
-from starlette_csrf.middleware import CSRFMiddleware
 
 from auth import (
     NotAuthenticatedError,
@@ -22,9 +22,17 @@ from auth import (
     sso_client,
 )
 from config import config
+from htmx_errors import (
+    FORBIDDEN_MESSAGE,
+    NOT_FOUND_MESSAGE,
+    SERVER_ERROR_MESSAGE,
+    HtmxAwareCSRFMiddleware,
+    htmx_error_toast,
+    is_htmx,
+)
 from kube.client import load_kube_config
 from logging_setup import setup_logging
-from pages import admin, clusters, guides, home
+from pages import admin, clusters, guides, home, how_tos
 from templating import STATIC_DIR, templates
 
 setup_logging()
@@ -44,7 +52,9 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Plethos Portal", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 app.add_middleware(
-    CSRFMiddleware, secret=config.csrf_token_secret, exempt_urls=[re.compile(r"^/auth/callback")]
+    HtmxAwareCSRFMiddleware,
+    secret=config.csrf_token_secret,
+    exempt_urls=[re.compile(r"^/auth/callback")],
 )
 app.add_middleware(SessionMiddleware, secret_key=config.session_secret, https_only=True)
 
@@ -54,6 +64,7 @@ app.include_router(home.router)
 app.include_router(clusters.router)
 app.include_router(admin.router)
 app.include_router(guides.router)
+app.include_router(how_tos.router)
 
 
 @app.middleware("http")
@@ -79,14 +90,20 @@ async def _redirect_to_login(request: Request, _exc: NotAuthenticatedError) -> R
 
 
 @app.exception_handler(NotAuthorizedError)
-async def _forbidden(request: Request, _exc: NotAuthorizedError) -> PlainTextResponse:
-    logger.warning(f"Forbidden: non-admin tried to access {request.url.path}")
-    return PlainTextResponse("Forbidden: admins only.", status_code=403)
+async def _forbidden(request: Request, _exc: NotAuthorizedError) -> Response:
+    logger.warning(f"Forbidden: user without sufficient role tried to access {request.url.path}")
+    if is_htmx(request):
+        return htmx_error_toast(FORBIDDEN_MESSAGE, 403)
+
+    return PlainTextResponse("Forbidden: you don't have permission to do that.", status_code=403)
 
 
 @app.exception_handler(StarletteHTTPException)
 async def _not_found(request: Request, exc: StarletteHTTPException) -> Response:
-    if exc.status_code != 404 or request.headers.get("HX-Request"):
+    if exc.status_code == 404 and is_htmx(request):
+        return htmx_error_toast(NOT_FOUND_MESSAGE, 404)
+
+    if exc.status_code != 404:
         return await http_exception_handler(request, exc)
 
     return templates.TemplateResponse(
@@ -95,6 +112,25 @@ async def _not_found(request: Request, exc: StarletteHTTPException) -> Response:
         {"title": "Not found", "user": get_session_user(request)},
         status_code=404,
     )
+
+
+@app.exception_handler(Exception)
+async def _server_error(request: Request, _exc: Exception) -> Response:
+    if is_htmx(request):
+        return htmx_error_toast(SERVER_ERROR_MESSAGE, 500)
+
+    # This handler runs outside all middleware, so there's only a session if SessionMiddleware ran
+    user = get_session_user(request) if "session" in request.scope else None
+    try:
+        return templates.TemplateResponse(
+            request, "500.html", {"title": "Error", "user": user}, status_code=500
+        )
+    except Exception:
+        # The navbar looks up the user's role. If the Kubernetes API is what failed, that fails
+        # too, so fall back to the page without the account menu.
+        return templates.TemplateResponse(
+            request, "500.html", {"title": "Error", "user": None}, status_code=500
+        )
 
 
 @app.get("/healthz")
@@ -128,4 +164,15 @@ async def logout(request: Request) -> RedirectResponse:
         logger.info(f"User logged out: {user.email}")
 
     clear_session_user(request)
-    return RedirectResponse(url="/", status_code=303)
+
+    # The IdP keeps its own SSO session, so /login would silently sign the user back in. The
+    # logout ends that session too and then sends them back here.
+    metadata = await sso_client().load_server_metadata()
+    end_session_endpoint = metadata.get("end_session_endpoint")
+    if not end_session_endpoint:
+        return RedirectResponse(url="/", status_code=303)
+
+    query = urlencode(
+        {"client_id": config.oidc_client_id, "post_logout_redirect_uri": str(request.base_url)}
+    )
+    return RedirectResponse(url=f"{end_session_endpoint}?{query}", status_code=303)

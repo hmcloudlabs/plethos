@@ -600,6 +600,15 @@ h1, h2, h3, h4, h5, h6, .fw-semibold {
 .docs-content li + li { margin-top: 0.35rem; }
 .docs-content a { color: var(--bs-link-color); text-decoration: underline; text-decoration-color: var(--gray-300); }
 .docs-content a:hover { color: var(--bs-link-hover-color); }
+
+.docs-content .how-to-list { list-style: none; padding-left: 0; }
+.docs-content .how-to-list li + li { margin-top: 0.85rem; }
+.docs-content .how-to-list a { font-weight: 600; }
+.docs-content .how-to-list p { margin: 0.15rem 0 0; }
+.docs-content .how-to-list .badge { margin-left: 0.4rem; vertical-align: 0.1em; }
+.docs-content .how-to-missing { font-size: 0.9rem; color: var(--gray-600); }
+.docs-content .how-to-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; margin: -0.5rem 0 1.5rem; }
+.docs-content .how-to-status .how-to-missing { margin: 0; }
 .docs-content code {
   font-family: var(--font-mono);
   font-size: 0.85em;

@@ -1,10 +1,22 @@
 {% from "components/icons.html" import icon %}
 {% from "components/toast.html" import toast %}
+{% import "texts/clusters.html" as texts %}
+{# Invite buttons; at the team limit disabled, with the reason on a wrapper. #}
+{% macro invite_button(label) -%}
+{% if members_left > 0 -%}
+<button type="submit" class="btn btn-sm btn-primary flex-shrink-0">{{ icon("plus") }} {{ label }}</button>
+{%- else -%}
+<span class="d-inline-block flex-shrink-0" tabindex="0" title="{{ texts.invite_disabled_reason(team_quota) }}">
+  <button type="submit" class="btn btn-sm btn-primary" disabled>{{ icon("plus") }} {{ label }}</button>
+</span>
+{%- endif %}
+{%- endmacro %}
 {# Modal body for managing who can access a cluster. Re-rendered on every add/remove. #}
 <div class="mb-3">
   <span class="bento__label">Cluster</span>
   <div class="cluster-name">{{ cluster_name }}</div>
 </div>
+<p class="small mb-3">{{ texts.members_intro() }}</p>
 
 {% if error %}
 <div hx-swap-oob="beforeend:#toast-container">{{ toast(error, "error") }}</div>
@@ -12,30 +24,92 @@
 <div hx-swap-oob="beforeend:#toast-container">{{ toast(message, "success") }}</div>
 {% endif %}
 
-<form hx-post="/clusters/{{ object_name }}/members" hx-target="#member-modal-body" class="d-flex gap-2 mb-3">
+{% if perms.can(Action.MANAGE_MEMBERS, claim) %}
+<span class="bento__label">Invite a lecturer</span>
+{% if lecturers %}
+<form hx-post="/clusters/{{ object_name }}/members" hx-target="#member-modal-body" class="d-flex gap-2 mt-1">
+  <select name="email" class="form-select form-select-sm" aria-label="Lecturer to invite" aria-describedby="invite-lecturer-help" required>
+    <option value="" disabled selected>Choose a lecturer&hellip;</option>
+    {% for lecturer_email in lecturers %}
+    <option value="{{ lecturer_email }}">{{ lecturer_email }}</option>
+    {% endfor %}
+  </select>
+  {{ invite_button("Invite") }}
+</form>
+{% else %}
+<div class="d-flex gap-2 mt-1">
+  <select class="form-select form-select-sm" aria-label="Lecturer to invite" aria-describedby="invite-lecturer-help" disabled>
+    <option selected>{{ texts.no_lecturer_to_invite(any_other_lecturer) }}</option>
+  </select>
+  <span class="d-inline-block flex-shrink-0" tabindex="0" title="{{ texts.no_lecturer_to_invite(any_other_lecturer) }}">
+    <button type="button" class="btn btn-sm btn-primary" disabled>{{ icon("plus") }} Invite</button>
+  </span>
+</div>
+{% endif %}
+<div id="invite-lecturer-help" class="form-text mb-3">{{ texts.invite_lecturer_help() }}</div>
+<span class="bento__label">Invite by email</span>
+<form hx-post="/clusters/{{ object_name }}/members" hx-target="#member-modal-body" class="d-flex gap-2 mt-1">
   <input
     type="email"
     name="email"
     class="form-control form-control-sm"
     placeholder="user@example.com"
+    aria-label="Email address"
+    aria-describedby="member-email-help members-left-help"
     required
   />
-  <button type="submit" class="btn btn-sm btn-primary flex-shrink-0">{{ icon("plus") }} Add</button>
+  {{ invite_button("Add") }}
 </form>
+<div id="member-email-help" class="form-text">{{ texts.member_email_help() }}</div>
+<div id="members-left-help" class="form-text mb-3">{{ texts.members_left_help(members_left, team_quota) }}</div>
+{% endif %}
 
 <ul class="list-unstyled mb-0">
   {% for member in members %}
-  <li class="d-flex align-items-center justify-content-between py-2 border-bottom">
-    <span>{{ member.email }}</span>
-    <button
-      class="btn btn-sm btn-danger flex-shrink-0"
-      title="Remove access"
-      hx-post="/clusters/{{ object_name }}/members/remove"
-      hx-vals='{{ {"email": member.email} | tojson }}'
-      hx-target="#member-modal-body"
-    >
-      {{ icon("trash") }}
-    </button>
+  <li class="py-2 border-bottom">
+    <div class="d-flex align-items-center justify-content-between">
+      <span>{{ member.email }}</span>
+      {% if perms.can(Action.MANAGE_MEMBERS, claim) %}
+      <button
+        type="button"
+        class="btn btn-sm btn-danger flex-shrink-0"
+        title="Remove access"
+        aria-label="Remove access for {{ member.email }}"
+        data-bs-toggle="collapse"
+        data-bs-target="#remove-member-{{ loop.index }}"
+        aria-expanded="false"
+        aria-controls="remove-member-{{ loop.index }}"
+      >
+        {{ icon("trash") }}
+      </button>
+      {% endif %}
+    </div>
+    {% if perms.can(Action.MANAGE_MEMBERS, claim) %}
+    <div class="collapse" id="remove-member-{{ loop.index }}">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2 p-2 border rounded">
+        <span class="small">{{ texts.remove_member_consequence(member.email) }}</span>
+        <span class="d-flex gap-2 ms-auto">
+          <button
+            type="button"
+            class="btn btn-sm btn-secondary"
+            data-bs-toggle="collapse"
+            data-bs-target="#remove-member-{{ loop.index }}"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-danger"
+            hx-post="/clusters/{{ object_name }}/members/remove"
+            hx-vals='{{ {"email": member.email} | tojson }}'
+            hx-target="#member-modal-body"
+          >
+            {{ icon("trash") }} Remove
+          </button>
+        </span>
+      </div>
+    </div>
+    {% endif %}
   </li>
   {% else %}
   <li class="text-body-secondary small py-2 fst-italic">No one else has access to this cluster yet.</li>

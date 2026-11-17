@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="{{ url_for('static', path='css/brand.css').path }}" />
     <link rel="stylesheet" href="{{ url_for('static', path='css/app.css').path }}" />
   </head>
-  <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+  <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' hx-ext="morph">
     <nav class="navbar navbar-expand-md">
       <div class="container">
         <a class="navbar-brand" href="/">
@@ -28,7 +28,7 @@
                 <span>clusters</span>
               </a>
             </li>
-            {% if user and user.is_admin() %}
+            {% if perms and perms.can(Action.VIEW_ADMIN) %}
             <li class="nav-item">
               <a class="nav-link d-flex align-items-center gap-2 {{ 'active' if path.startswith('/admin') else '' }}"
                 {{ 'aria-current=page' if path.startswith('/admin') else '' }}
@@ -38,6 +38,14 @@
               </a>
             </li>
             {% endif %}
+            <li class="nav-item">
+              <a class="nav-link d-flex align-items-center gap-2 {{ 'active' if path.startswith('/how-tos') else '' }}"
+                {{ 'aria-current=page' if path.startswith('/how-tos') else '' }}
+                href="/how-tos">
+                {{ icon("help") }}
+                <span>how-tos</span>
+              </a>
+            </li>
             <li class="nav-item">
               <a class="nav-link d-flex align-items-center gap-2 {{ 'active' if path.startswith('/guides') else '' }}"
                 {{ 'aria-current=page' if path.startswith('/guides') else '' }}
@@ -76,8 +84,8 @@
               <ul class="dropdown-menu dropdown-menu-end">
                 <li class="px-3 py-2">
                   <div class="fw-semibold d-flex align-items-center gap-2">
-                    <span class="text-truncate" style="min-width: 0;">{{ user.name }}</span>
-                    {% if user.is_admin() %}<span class="badge text-bg-secondary flex-shrink-0">Admin</span>{% endif %}
+                    <span class="text-truncate min-w-0">{{ user.name }}</span>
+                    {% if perms and perms.role != "default" %}<span class="badge text-bg-secondary flex-shrink-0">{{ perms.role | capitalize }}</span>{% endif %}
                   </div>
                   <div class="small text-body-secondary text-truncate">{{ user.email }}</div>
                 </li>
@@ -94,11 +102,12 @@
       </div>
     </nav>
 
-    <div id="toast-container" class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index: 1080">
+    <div id="toast-container" class="toast-container position-fixed bottom-0 end-0 p-3">
       {% if flash_message %}
       {{ toast(flash_message, flash_level) }}
       {% endif %}
     </div>
+    <template id="error-toast-template">{{ toast("", "error") }}</template>
 
     <main class="container py-4 {% block main_class %}{% endblock %}">{% block content %}{% endblock %}</main>
 
@@ -116,6 +125,8 @@
 
     <script src="{{ url_for('static', path='vendor/bootstrap/bootstrap.bundle.min.js').path }}"></script>
     <script src="{{ url_for('static', path='vendor/htmx/htmx.min.js').path }}"></script>
+    {# idiomorph 0.7.4 (htmx extension build, 0BSD): enables hx-swap="morph:outerHTML" #}
+    <script src="{{ url_for('static', path='vendor/htmx/idiomorph-ext.min.js').path }}"></script>
     <script>
       // Shows a toast and removes it from the DOM once it's dismissed/hidden.
       function showToast(toastEl) {
@@ -128,11 +139,70 @@
       // Auto-show any server-rendered toast (e.g. flash messages) on page load.
       document.querySelectorAll("#toast-container .toast").forEach(showToast);
 
-      // Show toasts that htmx fragments appended into #toast-container
-      document.body.addEventListener("htmx:oobAfterSwap", function (evt) {
-        if (evt.detail.target.id !== "toast-container") return;
-        showToast(evt.detail.target.querySelector(".toast:not(.show)"));
-      });
+      function showErrorToast(message) {
+        const container = document.getElementById("toast-container");
+        const template = document.getElementById("error-toast-template");
+        const toastEl = template.content.firstElementChild.cloneNode(true);
+        toastEl.querySelector(".toast-body").textContent = message;
+        container.appendChild(toastEl);
+        showToast(toastEl);
+      }
+
+      // The create form swaps the whole <body>, which runs this script again on a <body> element that
+      // already has these listeners, so register them only once.
+      if (!window.plethosListenersRegistered) {
+        window.plethosListenersRegistered = true;
+
+        // Show toasts that htmx fragments appended into #toast-container
+        document.body.addEventListener("htmx:oobAfterSwap", function (evt) {
+          if (evt.detail.target.id !== "toast-container") return;
+          showToast(evt.detail.target.querySelector(".toast:not(.show)"));
+        });
+
+        // Error toasts rendered by the server: only their out-of-band toast
+        // is applied, the swap target stays as it was.
+        document.body.addEventListener("htmx:beforeSwap", function (evt) {
+          if (evt.detail.isError && evt.detail.xhr.getResponseHeader("HX-Reswap") === "none") {
+            evt.detail.shouldSwap = true;
+            evt.detail.isError = false;
+          }
+        });
+
+        // Any other failed response 
+        document.body.addEventListener("htmx:responseError", function (evt) {
+          showErrorToast(
+            "Something went wrong (error " + evt.detail.xhr.status + "). Please reload the page and try again."
+          );
+        });
+
+        // Info popovers
+        document.addEventListener("click", function (evt) {
+          const button = evt.target.closest(".info-button[popovertarget]");
+          if (!button) return;
+          const popover = document.getElementById(button.getAttribute("popovertarget"));
+          if (!popover || popover.matches(":popover-open")) return;
+          const rect = button.getBoundingClientRect();
+          const width = Math.min(
+            popover.classList.contains("info-popover--wide") ? 576 : 352,
+            document.documentElement.clientWidth - 32
+          );
+          const left = Math.max(16, Math.min(rect.left, document.documentElement.clientWidth - width - 16));
+          popover.style.top = rect.bottom + window.scrollY + 6 + "px";
+          popover.style.left = left + window.scrollX + "px";
+        });
+        // A popover inside a modal sits in the top layer, so it would stay
+        // on screen if the modal closes without a click.
+        document.addEventListener("hide.bs.modal", function (evt) {
+          evt.target.querySelectorAll(".info-popover:popover-open").forEach(function (el) {
+            el.hidePopover();
+          });
+        });
+
+        // No response at all
+        document.body.addEventListener("htmx:sendError", function () {
+          showErrorToast("Can't reach the portal. Check your connection and try again.");
+        });
+      }
     </script>
   </body>
 </html>

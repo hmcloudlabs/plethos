@@ -1,12 +1,22 @@
 {% from "components/icons.html" import icon %}
+{% from "components/toast.html" import oob_toast %}
 {% from "components/confirm_modal.html" import confirm_modal %}
+{% from "components/cluster_table.html" import unavailable_action %}
+{% from "components/overflow_menu.html" import overflow_menu, unavailable_item %}
+{% import "texts/admin.html" as admin_texts %}
+{% import "texts/clusters.html" as texts %}
+{% from "components/info_popover.html" import info_button %}
 
+{#
+  Sleep, Wake and Delete lock their row while the request runs.
+  Actions the cluster's current state does not allow are shown with unavailable_action.
+#}
 <div
   id="admin-cluster-list"
   class="p-2 p-sm-3"
   hx-get="/admin/clusters/list"
-  hx-trigger="every 5s [document.visibilityState === 'visible' && !document.querySelector('#admin-cluster-list .modal.show')]"
-  hx-swap="outerHTML"
+  hx-trigger="every 5s [document.visibilityState === 'visible' && !document.querySelector('#admin-cluster-list .modal.show, #admin-cluster-list .dropdown-menu.show, #admin-cluster-list .htmx-request')]"
+  hx-swap="morph:outerHTML"
 >
   {% if vcluster_claims %}
   <div class="table-responsive">
@@ -15,9 +25,9 @@
         <tr>
           <th>Name</th>
           <th>Owner</th>
-          <th>Status</th>
+          <th>Status {{ info_button("admin-status-help", "What the statuses mean") }}</th>
           <th>Created</th>
-          <th class="text-end">Actions</th>
+          <th class="text-end">Actions {{ info_button("admin-actions-help", "What the actions do") }}</th>
         </tr>
       </thead>
       <tbody>
@@ -29,9 +39,18 @@
         {% set msg = vcluster_claim.status.message %}
         {% set steady_running = phase == 'Running' and state == 'Running' %}
         {% set steady_sleeping = phase == 'Sleeping' and state == 'Sleeping' %}
-        <tr>
+        {% set can_connect = phase in ['Running', 'Sleeping', 'Waking'] %}
+        <tr id="admin-row-{{ obj }}">
           <td class="cell-name text-body-secondary text-truncate" title="{{ name }}">{{ name }}</td>
-          <td class="cell-owner text-body-secondary text-truncate" data-label="Owner" title="{{ vcluster_claim.spec.owner_email }}">{{ vcluster_claim.spec.owner_email }}</td>
+          <td class="cell-owner text-body-secondary text-truncate" data-label="Owner" title="{{ vcluster_claim.spec.owner_email }}">
+            {{ vcluster_claim.spec.owner_email }}
+            {% if vcluster_claim.spec.owner_email | lower in suspended_owners %}
+            <span
+              class="badge text-bg-dark ms-1"
+              title="{{ admin_texts.suspended_owner_tooltip() }}"
+            >Suspended</span>
+            {% endif %}
+          </td>
           <td class="cell-status">
             {% if steady_running %}
             <span class="badge text-bg-success"{% if msg %} title="{{ msg }}"{% endif %}>Running</span>
@@ -57,11 +76,15 @@
           </td>
           <td class="cell-created text-body-secondary" data-label="Created">{{ vcluster_claim.creation_timestamp[:10] if vcluster_claim.creation_timestamp else "-" }}</td>
           <td class="cell-actions">
-            <div class="stack-actions d-flex flex-wrap gap-2 justify-content-end w-100">
+            <fieldset class="row-actions stack-actions d-flex flex-wrap align-items-center gap-2 justify-content-end w-100">
+              <span class="row-spinner spinner-border spinner-border-sm text-body-secondary" role="status">
+                <span class="visually-hidden">Working&hellip;</span>
+              </span>
               {% if steady_running %}
               <button
                 type="button"
                 class="btn btn-sm btn-info"
+                title="{{ texts.sleep_tooltip() }}"
                 data-bs-toggle="modal"
                 data-bs-target="#admin-sleep-modal-{{ obj }}"
               >
@@ -75,56 +98,104 @@
                 confirm_class="btn-info",
                 hx_post="/admin/clusters/" ~ obj ~ "/sleep",
                 hx_target="#admin-cluster-list",
-                icon_name="moon"
+                hx_swap="morph:outerHTML",
+                icon_name="moon",
+                hx_disabled_elt="closest fieldset",
+                hx_indicator="closest tr"
               ) }}
               {% elif steady_sleeping %}
               <button
-                class="btn btn-sm btn-info"
+                class="btn btn-sm btn-warning"
+                title="{{ texts.wake_tooltip() }}"
                 hx-post="/admin/clusters/{{ obj }}/wake"
                 hx-target="#admin-cluster-list"
-                hx-swap="outerHTML"
+                hx-swap="morph:outerHTML"
+                hx-disabled-elt="closest fieldset"
+                hx-indicator="closest tr"
               >
                 {{ icon("sun") }} Wake
               </button>
               {% else %}
-              <button class="btn btn-sm btn-info" disabled>{{ icon("moon") }} Sleep</button>
+              {{ unavailable_action(
+                "Not available in the cluster's current state",
+                label="Wake" if state != 'Sleeping' and phase in ['Sleeping', 'Waking'] else "Sleep"
+              ) }}
+              {% endif %}
+
+              {% if can_connect %}
+              <a class="btn btn-sm btn-primary" title="{{ admin_texts.admin_kubeconfig_tooltip() }}" aria-label="Download kubeconfig" href="/admin/clusters/{{ obj }}/kubeconfig">
+                {{ icon("download") }}
+              </a>
+              {% else %}
+              {{ unavailable_action(
+                "Available once the cluster is ready",
+                icon_name="download",
+                aria_label="Download kubeconfig"
+              ) }}
+              {% endif %}
+
+              {% if steady_running %}
+              <a class="btn btn-sm btn-outline-secondary" title="Download mounted volume data" aria-label="Download mounted volume data" href="/admin/clusters/{{ obj }}/data">
+                {{ icon("archive") }}
+              </a>
+              {% else %}
+              {{ unavailable_action(
+                "Available while the cluster is running",
+                icon_name="archive",
+                aria_label="Download mounted volume data"
+              ) }}
               {% endif %}
 
               <button
                 type="button"
-                class="btn btn-sm btn-secondary"
-                title="Logs"
+                class="btn btn-sm btn-outline-secondary"
+                title="{{ admin_texts.logs_tooltip() }}"
+                aria-label="Logs"
                 data-bs-toggle="modal"
                 data-bs-target="#admin-logs-modal"
                 hx-get="/admin/clusters/{{ obj }}/logs"
                 hx-target="#admin-logs-body"
-                {# override the outerHTML swap inherited from #admin-cluster-list #}
+                {# override the morph swap inherited from #admin-cluster-list #}
                 hx-swap="innerHTML"
               >
                 {{ icon("terminal") }}
               </button>
 
-              <button
-                type="button"
-                class="btn btn-sm btn-danger"
-                title="Delete cluster"
-                aria-label="Delete cluster"
-                data-bs-toggle="modal"
-                data-bs-target="#admin-delete-modal-{{ obj }}"
-              >
-                {{ icon("trash") }}
-              </button>
+              {% call overflow_menu() %}
+                {% if phase == 'Deleting' %}
+                {{ unavailable_item("Delete cluster", "This cluster is already being deleted") }}
+                {% else %}
+                <li>
+                  <button
+                    type="button"
+                    class="dropdown-item dropdown-item--danger"
+                    data-bs-toggle="modal"
+                    data-bs-target="#admin-delete-modal-{{ obj }}"
+                  >
+                    {{ icon("trash") }} Delete cluster
+                  </button>
+                </li>
+                {% endif %}
+              {% endcall %}
+              {% if phase != 'Deleting' %}
               {{ confirm_modal(
                 id="admin-delete-modal-" ~ obj,
                 title="Delete cluster?",
-                body="Delete cluster '" ~ name ~ "' (owner " ~ vcluster_claim.spec.owner_email ~ ")? All of its content will be permanently deleted.",
+                body="Delete cluster '" ~ name ~ "' (owner " ~ vcluster_claim.spec.owner_email ~ ")? All of its content will be permanently deleted."
+                  ~ (" To export its data first, wake it up." if steady_sleeping else ""),
                 confirm_label="Delete",
                 confirm_class="btn-danger",
+                link_href=("/admin/clusters/" ~ obj ~ "/data") if steady_running else none,
+                link_label="Export data first",
                 hx_post="/admin/clusters/" ~ obj ~ "/delete",
                 hx_target="#admin-cluster-list",
-                icon_name="trash"
+                hx_swap="morph:outerHTML",
+                icon_name="trash",
+                hx_disabled_elt="closest fieldset",
+                hx_indicator="closest tr"
               ) }}
-            </div>
+              {% endif %}
+            </fieldset>
           </td>
         </tr>
         {% endfor %}
@@ -133,8 +204,9 @@
   </div>
   {% else %}
   <div class="text-center text-body-secondary py-5">
-    <div class="mb-1" style="font-size: 1.5rem;">◇</div>
+    <div class="mb-1 empty-mark">◇</div>
     No clusters exist yet.
   </div>
   {% endif %}
 </div>
+{% if toast %}{{ oob_toast(toast[0], toast[1]) }}{% endif %}
