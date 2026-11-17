@@ -16,7 +16,7 @@ router = APIRouter()
 def index(request: Request) -> HTMLResponse:
     user = get_session_user(request)
     perms = permissions_for(user, AuthzService()) if user is not None else None
-    request.state.permissions = perms 
+    request.state.permissions = perms
 
     read_only = perms is not None and not perms.role_allows(Action.CREATE_CLUSTER)
 

@@ -99,7 +99,6 @@ class TestAdminDashboard:
 
 
 class TestAdminRowActionsLockWhileRunning:
-
     def test_sleep_and_delete_lock_the_row(self, client, vcc_service, make_vcluster_claim):
         vcc_service.list_all.return_value = [
             make_vcluster_claim(status=VClusterClaimStatus(phase=Phase.RUNNING))
@@ -130,7 +129,6 @@ class TestAdminRowActionsLockWhileRunning:
 
 
 class TestAdminUnavailableActions:
-
     def test_running_cluster_has_no_unavailable_actions(
         self, client, vcc_service, make_vcluster_claim
     ):

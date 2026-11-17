@@ -16,8 +16,7 @@ FlashLevel = Literal["error", "warning", "success"]
 # The download buttons are disabled while a cluster isn't ready, so these only show up when the page
 # was out of date
 KUBECONFIG_NOT_READY_MESSAGE = (
-    "The kubeconfig isn't available yet: the cluster is still being set up. "
-    "Try again later."
+    "The kubeconfig isn't available yet: the cluster is still being set up. Try again later."
 )
 NO_VOLUME_DATA_MESSAGE = (
     "There's no data to download: none of the cluster's running workloads has a "

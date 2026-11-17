@@ -267,7 +267,6 @@ class TestSharedClusterOfSuspendedOwnerIsLocked:
 
 
 class TestRowActionsFollowThePermissions:
-
     def test_the_owner_can_delete_and_manage_members(self, client):
         res = client.get("/clusters/list")
 
@@ -297,7 +296,6 @@ class TestRowActionsFollowThePermissions:
 
 
 class TestReadOnlyNotice:
-
     @pytest.fixture
     def support_email(self, monkeypatch):
         monkeypatch.setitem(
@@ -409,7 +407,6 @@ class TestDisabledActionsExplainThemselves:
 
 
 class TestRowActionsLockWhileRunning:
-
     def _locking_triggers(self, html: str) -> int:
         return html.count('hx-disabled-elt="closest fieldset"')
 
@@ -688,7 +685,7 @@ class TestInviteALecturer:
 
         assert "Invite a lecturer" in res.text
         assert "<option selected>No other lecturers to invite</option>" in res.text
-        assert res.text.count('name="email"') == 1  
+        assert res.text.count('name="email"') == 1
 
     def test_says_when_all_lecturers_already_have_access(
         self, client, vcc_service, user, make_vcluster_claim, roles
@@ -1499,7 +1496,6 @@ class TestRenewCluster:
 
 
 class TestListsMorphInsteadOfReplacing:
-
     def test_the_morph_extension_is_loaded(self, client):
         res = client.get("/clusters")
 
@@ -1542,7 +1538,6 @@ class TestListsMorphInsteadOfReplacing:
 
 
 class TestRowActionsConfirmWithAToast:
-
     OOB = 'hx-swap-oob="beforeend:#toast-container"'
 
     @pytest.mark.parametrize(
