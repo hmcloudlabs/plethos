@@ -117,15 +117,19 @@
         </form>
 
         {% if user_roles %}
+        {% set admin_count = user_roles.values() | select("equalto", "admin") | list | length %}
         <ul class="list-unstyled mb-0 flex-grow-1 role-list">
           {% for email, role in user_roles.items() | sort %}
           <li class="d-flex align-items-center justify-content-between py-2 border-bottom">
             <span class="text-body-secondary">{{ email }}</span>
             <span class="d-flex align-items-center gap-2 flex-shrink-0">
               <span class="badge text-bg-secondary">{{ role.value | capitalize }}</span>
-              {% if email == user.email | lower %}
-              <span class="badge text-bg-secondary" title="You can't change your own role">You</span>
-              {% else %}
+              {% set is_you = email == user.email | lower %}
+              {% set only_admin = is_you and role == "admin" and admin_count == 1 %}
+              {% if is_you %}
+              <span class="badge text-bg-secondary"{% if only_admin %} title="You're the only admin, so you can't change your role"{% endif %}>You</span>
+              {% endif %}
+              {% if not only_admin %}
               <button
                 type="button"
                 class="btn btn-sm btn-danger"
@@ -138,7 +142,7 @@
               {{ confirm_modal(
                 id="remove-role-modal-" ~ loop.index,
                 title="Reset role?",
-                body="Reset '" ~ email ~ "' back to the default role?",
+                body="Reset your own role to the default? You'll lose access to this page." if is_you else "Reset '" ~ email ~ "' back to the default role?",
                 confirm_label="Reset",
                 confirm_class="btn-danger",
                 hx_post="/admin/settings/roles/remove",

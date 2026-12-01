@@ -1,19 +1,28 @@
 {{- /*
   Access control of the portal, kept apart from the quotas in plethos-portal-settings so that RBAC can
-  treat them differently (ADR 002 in the thesis repo):
+  treat them differently:
 
   - plethos-portal-authz-roles: who has which role (email -> role). The portal's admin UI edits it
     at runtime, so the chart only sets it on the first install and keeps the live value on upgrades.
-    On the first upgrade after the split, the live userRoles are taken over from
-    plethos-portal-settings, so no role assignments are lost.
+    If plethos-portal-settings still has adminEmails, those emails become the initial admins instead.
   - plethos-portal-authz-rules: what each role may do. Managed by Helm only: files/permission-rules.json
     merged with .Values.portal.authz.permissionRules, rewritten on every upgrade. The portal can only
     read it.
 */}}
 {{- $rolesName := "plethos-portal-authz-roles" }}
 {{- $existingRoles := lookup "v1" "ConfigMap" .Release.Namespace $rolesName }}
-{{- $legacySettings := lookup "v1" "ConfigMap" .Release.Namespace "plethos-portal-settings" }}
-{{- $initialRoles := dig "data" "userRoles" .Values.portal.authz.userRoles $legacySettings }}
+{{- $settings := lookup "v1" "ConfigMap" .Release.Namespace "plethos-portal-settings" }}
+{{- $adminEmails := dig "data" "adminEmails" "" $settings }}
+{{- $initialRoles := .Values.portal.authz.userRoles }}
+{{- if $adminEmails }}
+{{- $admins := dict }}
+{{- range splitList "," $adminEmails }}
+{{- if trim . }}
+{{- $_ := set $admins (trim . | lower) "admin" }}
+{{- end }}
+{{- end }}
+{{- $initialRoles = $admins | toJson }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

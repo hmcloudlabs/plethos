@@ -11,7 +11,7 @@
   "create_cluster":         {"min_role": "default"},
   "join_cluster":           {"min_role": "default"},
   "view_teaching_overview": {"min_role": "lecturer"},
-  "view_admin":             {"min_role": "admin"},
+  "view_all":               {"min_role": "admin"},
   "operate_any_cluster":    {"min_role": "admin"},
   "manage_settings":        {"min_role": "admin"},
   "manage_roles":           {"min_role": "admin"}

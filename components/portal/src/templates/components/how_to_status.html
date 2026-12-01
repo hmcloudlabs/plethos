@@ -1,4 +1,8 @@
 {# Status badge and "what's missing" line of a how-to. #}
+{% macro audience_badge(how_to) -%}
+{% if how_to.audience == "admin" %}<span class="badge text-bg-dark">Admin</span>{% endif %}
+{%- endmacro %}
+
 {% macro status_badge(how_to) -%}
 <span class="badge {{ how_to.status.badge_class }}">{{ how_to.status.label }}</span>
 {%- endmacro %}

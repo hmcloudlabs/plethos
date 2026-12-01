@@ -20,14 +20,14 @@ Create the namespace (skip if the controller already created it):
 kubectl create namespace plethos-system
 ```
 
-Seed the `ConfigMap`s the portal requires to start (user roles, permission rules, quotas) - replace
-`admin@example.com` with your own for local admin access (see [Roles](#roles)). The example below
-covers one user per non-default role (`testuser@example.com` needs no entry, since unlisted users have the
-student (`default`) role). Run it from `components/portal`; the permission rules come from the chart's default file:
+Seed the `ConfigMap`s the portal requires to start (user roles, permission rules, quotas). The roles
+come from `dev-setup/user-roles.json`, which gives one user of the dev realm each non-default role
+(`testuser@example.com` needs no entry, since unlisted users have the student (`default`) role). Run it from `components/portal`; the permission
+rules come from the chart's default file:
 
 ```bash
 kubectl create configmap plethos-portal-authz-roles -n plethos-system \
-  --from-literal=userRoles='{"admin@example.com":"admin","testuser2@example.com":"lecturer","testuser3@example.com":"suspended"}'
+  --from-file=userRoles=dev-setup/user-roles.json
 kubectl create configmap plethos-portal-authz-rules -n plethos-system \
   --from-file=permissionRules=../../charts/plethos/files/permission-rules.json
 kubectl create configmap plethos-portal-settings -n plethos-system \
@@ -181,7 +181,7 @@ that path to survive pod restarts.
 | `EXPIRY_PERIOD_DAYS` | `90` | Days a claim stays valid since it was last renewed before it expires and is put to sleep (see [Cluster expiry](#cluster-expiry)) |
 | `LECTURER_EXPIRY_PERIOD_DAYS` | `180` | Same as `EXPIRY_PERIOD_DAYS`, but for claims owned by a `lecturer` or `admin` |
 | `GRACE_PERIOD_DAYS` | `60` | Days a claim may stay asleep, unrenewed, before it's deleted |
-| `WARNING_LEAD_DAYS` | `7` | Days of advance notice before each of the two warning emails (before sleep, before deletion) |
+| `WARNING_LEAD_DAYS` | `7` | Warning emails go out this many days before a cluster is put to sleep and again before it's deleted |
 
 The four expiry variables above must be identical for the portal and the expiry job. The Helm chart
 sets both from the `expiry.*` values (`periodDays`, `lecturerPeriodDays`, `gracePeriodDays`,

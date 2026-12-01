@@ -59,14 +59,10 @@ helm upgrade plethos oci://codeberg.org/hmcloudlabs/plethos --version <version> 
   -n plethos-system -f values.yaml
 ```
 
-**Roles and permission rules:** user roles live in their own ConfigMap
-`plethos-portal-authz-roles` (`userRoles`), and what each role may do in `plethos-portal-authz-rules`
-(`permissionRules`, defaults in `files/permission-rules.json`). On the first upgrade after
-this split, the chart takes the live `userRoles` over from `plethos-portal-settings`, so no role
-assignment is lost; later upgrades keep the live roles. Upstream's `adminEmails` is **not** taken over:
-coming from an install that still uses it, set `portal.authz.userRoles` to those admins before
-upgrading. The permission rules are rewritten from the chart and `portal.authz.permissionRules` on
-every upgrade.
+User roles are stored in the `plethos-portal-authz-roles` ConfigMap. The chart sets them from
+`portal.authz.userRoles` on the first install only and keeps the live roles on upgrades. The permission
+rules in `plethos-portal-authz-rules` are rewritten from `files/permission-rules.json` and
+`portal.authz.permissionRules` on every upgrade.
 
 Note: the CRD in `crds/vclusterclaim.yaml` is installed on first `helm install`
 but **not** updated by `helm upgrade` (that's a Helm limitation for the `crds/` directory). If it changes, re-apply it manually before upgrading:

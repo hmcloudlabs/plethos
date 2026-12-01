@@ -45,7 +45,7 @@ class Action(StrEnum):
     CREATE_CLUSTER = "create_cluster"
     JOIN_CLUSTER = "join_cluster"
     VIEW_TEACHING_OVERVIEW = "view_teaching_overview"
-    VIEW_ADMIN = "view_admin"
+    VIEW_ALL = "view_all"
     OPERATE_ANY_CLUSTER = "operate_any_cluster"
     MANAGE_SETTINGS = "manage_settings"
     MANAGE_ROLES = "manage_roles"
@@ -56,7 +56,7 @@ class Action(StrEnum):
 READ_ONLY_ACTIONS = frozenset({Action.VIEW, Action.VIEW_MEMBERS})
 
 # Admins keep these even without a valid table, so they can't lock themselves out.
-ALWAYS_ALLOWED_FOR_ADMIN = frozenset({Action.VIEW_ADMIN, Action.MANAGE_ROLES})
+ALWAYS_ALLOWED_FOR_ADMIN = frozenset({Action.VIEW_ALL, Action.MANAGE_ROLES})
 
 
 class Reason(StrEnum):

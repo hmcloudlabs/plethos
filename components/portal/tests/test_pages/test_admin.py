@@ -498,13 +498,33 @@ class TestAdminManageRoles:
         assert res.status_code == 422
         authz_service.set_role.assert_not_called()
 
-    def test_rejects_changing_your_own_role(self, client, authz_service, user):
+    def test_rejects_lowering_your_own_role_as_the_only_admin(self, client, authz_service, user):
         res = client.post(
             "/admin/settings/roles/set", data={"email": user.email, "role": "lecturer"}
         )
 
-        assert "change your own role" in res.text
+        assert "the only admin" in res.text
         authz_service.set_role.assert_not_called()
+
+    def test_rejects_keeping_or_raising_your_own_role(self, client, authz_service, user, roles):
+        roles["other-admin@example.com"] = Role.ADMIN
+
+        res = client.post("/admin/settings/roles/set", data={"email": user.email, "role": "admin"})
+
+        assert "You can only lower your own role." in res.text
+        authz_service.set_role.assert_not_called()
+
+    def test_lowers_your_own_role_if_another_admin_is_left(
+        self, client, authz_service, user, roles
+    ):
+        roles["other-admin@example.com"] = Role.ADMIN
+
+        res = client.post(
+            "/admin/settings/roles/set", data={"email": user.email, "role": "lecturer"}
+        )
+
+        authz_service.set_role.assert_called_once_with(user.email, Role.LECTURER)
+        assert res.headers["HX-Redirect"] == "/clusters"
 
     def test_sets_the_role_for_a_valid_email(self, client, authz_service):
         res = client.post(
@@ -543,11 +563,34 @@ class TestAdminManageRoles:
         authz_service.set_role.assert_called_once_with("old-lecturer@example.com", Role.DEFAULT)
         assert "old-lecturer@example.com now has the default role" in res.text
 
-    def test_rejects_removing_your_own_role(self, client, authz_service, user):
+    def test_rejects_removing_your_own_role_as_the_only_admin(self, client, authz_service, user):
         res = client.post("/admin/settings/roles/remove", data={"email": user.email})
 
-        assert "change your own role" in res.text
+        assert "the only admin" in res.text
         authz_service.remove_role.assert_not_called()
+
+    def test_removes_your_own_role_if_another_admin_is_left(
+        self, client, authz_service, user, roles
+    ):
+        roles["other-admin@example.com"] = Role.ADMIN
+
+        res = client.post("/admin/settings/roles/remove", data={"email": user.email})
+
+        authz_service.remove_role.assert_called_once_with(user.email)
+        assert res.headers["HX-Redirect"] == "/clusters"
+
+    def test_the_only_admin_gets_no_reset_button_for_themselves(self, client):
+        res = client.get("/admin")
+
+        assert "the only admin, so you can't change your role" in res.text
+        assert "Reset your own role" not in res.text
+
+    def test_offers_to_reset_your_own_role_if_another_admin_is_left(self, client, roles):
+        roles["other-admin@example.com"] = Role.ADMIN
+
+        res = client.get("/admin")
+
+        assert "Reset your own role to the default?" in res.text
 
     def test_removes_the_role_for_an_email(self, client, authz_service):
         res = client.post(

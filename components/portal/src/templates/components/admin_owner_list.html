@@ -15,7 +15,15 @@
       <tbody>
         {% for owner in owners %}
         <tr>
-          <td class="text-body-secondary">{{ owner.email }}</td>
+          <td class="text-body-secondary">
+            <div class="d-flex align-items-center gap-1">
+              {{ owner.email }}
+              <button type="button" class="copy-button" data-copy="{{ owner.email }}" title="Copy email" aria-label="Copy email">
+                <span class="copy-button__idle">{{ icon("copy") }}</span>
+                <span class="copy-button__done d-none">{{ icon("check") }}</span>
+              </button>
+            </div>
+          </td>
           <td>{{ owner.clusters }}</td>
           <td>
             <div class="d-inline-flex gap-2 justify-content-end w-100">

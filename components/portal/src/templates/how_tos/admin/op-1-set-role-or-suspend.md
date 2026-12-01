@@ -49,7 +49,8 @@ these clusters can't wake them up either.
 > **Unsuspend:** Resetting to student (default) lifts the suspension. The clusters stay asleep,
 > though, until the person wakes them up themselves.
 
-> **You can't change your own role.** That needs a second person with the role admin.
+> **Your own role:** you can only lower it, and only while another admin is left. Plethos then
+> reloads on your clusters view, since your new role can't open the admin panel.
 
 ## Without Plethos
 

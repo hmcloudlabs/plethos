@@ -28,7 +28,8 @@ expiry:
   lecturerPeriodDays: 180
   # Days a cluster may stay asleep, unrenewed, before it's deleted.
   gracePeriodDays: 60
-  # Days of advance notice before each of the two warning emails.
+  # Warning emails go out this many days before a cluster is put to sleep and again before it's
+  # deleted.
   warningLeadDays: 7
 
 portal:

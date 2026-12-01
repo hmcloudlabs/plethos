@@ -48,7 +48,7 @@ EXPECTED_WITHOUT_CLUSTER: dict[Action, frozenset[Role]] = {
     Action.CREATE_CLUSTER: USERS,
     Action.JOIN_CLUSTER: USERS,
     Action.VIEW_TEACHING_OVERVIEW: frozenset({Role.LECTURER, Role.ADMIN}),
-    Action.VIEW_ADMIN: frozenset({Role.ADMIN}),
+    Action.VIEW_ALL: frozenset({Role.ADMIN}),
     Action.OPERATE_ANY_CLUSTER: frozenset({Role.ADMIN}),
     Action.MANAGE_SETTINGS: frozenset({Role.ADMIN}),
     Action.MANAGE_ROLES: frozenset({Role.ADMIN}),
@@ -161,7 +161,7 @@ class TestRoleAllows:
         assert _permissions(Role.DEFAULT).role_allows(Action.DELETE)
 
     def test_without_rules_only_the_admin_rights_remain(self):
-        assert _permissions(Role.ADMIN, rules_json="").role_allows(Action.VIEW_ADMIN)
+        assert _permissions(Role.ADMIN, rules_json="").role_allows(Action.VIEW_ALL)
         assert not _permissions(Role.ADMIN, rules_json="").role_allows(Action.DELETE)
 
     def test_hard_limit_for_suspended_users(self):
@@ -177,7 +177,7 @@ class TestWhyNot:
         assert _permissions(Role.DEFAULT, OWNER).why_not(Action.DELETE, claim) is None
 
     def test_role(self):
-        assert _permissions(Role.DEFAULT).why_not(Action.VIEW_ADMIN) is Reason.ROLE
+        assert _permissions(Role.DEFAULT).why_not(Action.VIEW_ALL) is Reason.ROLE
 
     def test_relation(self, claim):
         assert _permissions(Role.DEFAULT, MEMBER).why_not(Action.DELETE, claim) is Reason.RELATION
@@ -229,7 +229,7 @@ class TestHardLimits:
     def test_without_rules_admins_keep_only_those_two(self):
         perms = _permissions(Role.ADMIN, rules_json="not json")
 
-        assert perms.can(Action.VIEW_ADMIN)
+        assert perms.can(Action.VIEW_ALL)
         assert perms.can(Action.MANAGE_ROLES)
         assert not perms.can(Action.MANAGE_SETTINGS)
         assert not perms.can(Action.CREATE_CLUSTER)
@@ -256,7 +256,7 @@ class TestParseRules:
                 ),
                 "when_frozen must be true or false",
             ),
-            (_rules_with(view_admin={"min_role": "admin", "when_frozen": True}), "only applies"),
+            (_rules_with(view_all={"min_role": "admin", "when_frozen": True}), "only applies"),
             (
                 _rules_with(delete={"min_role": "default", "relation": ["owner"]}),
                 "unknown field(s) relation",

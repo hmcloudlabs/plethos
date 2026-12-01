@@ -157,8 +157,10 @@ def add_permissions(request: Request) -> dict:
 
 def require(action: Action):
     """
-    FastAPI dependency: the logged-in user's `Permissions`, but only if their role allows `action`.
-    For an action on a cluster, the service still checks that specific cluster.
+    FastAPI dependency: the logged-in user's `Permissions`, but only if their role allows `action`,
+    i.e. it's at least the rule's `min_role` and a suspended user never gets an action that changes
+    anything. Whether the user is owner or member of a cluster and whether it's frozen is checked
+    per cluster by the service.
     """
 
     def _dependency(perms: Permissions = Depends(get_permissions)) -> Permissions:

@@ -1,6 +1,7 @@
 {
   "realm": "plethos-portal",
   "enabled": true,
+  "sslRequired": "none",
 
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,

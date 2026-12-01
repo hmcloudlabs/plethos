@@ -192,11 +192,18 @@ def all_how_tos() -> dict[str, HowTo]:
 
 
 def user_how_tos_by_phase() -> list[tuple[str, list[HowTo]]]:
-    """The user how-tos grouped by phase, in phase order. Phases without a how-to are left out."""
+    """
+    The user how-tos that aren't planned, grouped by phase, in phase order. Phases without such a
+    how-to are left out.
+    """
 
     groups: list[tuple[str, list[HowTo]]] = []
     for letter, name in PHASES.items():
-        in_phase = [h for h in all_how_tos().values() if h.phase == letter]
+        in_phase = [
+            h
+            for h in all_how_tos().values()
+            if h.phase == letter and h.status is not Status.PLANNED
+        ]
         if in_phase:
             groups.append((name, in_phase))
 
@@ -204,4 +211,14 @@ def user_how_tos_by_phase() -> list[tuple[str, list[HowTo]]]:
 
 
 def admin_how_tos() -> list[HowTo]:
-    return [h for h in all_how_tos().values() if h.audience is Audience.ADMIN]
+    """The admin how-tos that aren't planned."""
+
+    return [
+        h
+        for h in all_how_tos().values()
+        if h.audience is Audience.ADMIN and h.status is not Status.PLANNED
+    ]
+
+
+def planned_how_tos() -> list[HowTo]:
+    return [h for h in all_how_tos().values() if h.status is Status.PLANNED]

@@ -142,7 +142,7 @@ class TestRequire:
     @pytest.mark.parametrize(
         ("role", "action"),
         [
-            (Role.DEFAULT, Action.VIEW_ADMIN),
+            (Role.DEFAULT, Action.VIEW_ALL),
             (Role.LECTURER, Action.MANAGE_ROLES),
             (Role.SUSPENDED, Action.SLEEP),
             (Role.SUSPENDED, Action.CREATE_CLUSTER),

@@ -129,7 +129,8 @@ tr.htmx-request .row-spinner {
   max-width: 5rem;
 }
 
-.info-button {
+.info-button,
+.copy-button {
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
@@ -141,8 +142,35 @@ tr.htmx-request .row-spinner {
 }
 
 .info-button:hover,
-.info-button:focus-visible {
+.info-button:focus-visible,
+.copy-button:hover,
+.copy-button:focus-visible {
   color: var(--bs-body-color);
+}
+
+.copy-button {
+  padding: 0.2rem;
+  border-radius: var(--bs-border-radius-sm);
+  opacity: 0.5;
+}
+
+.copy-button .bi {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+tr:hover .copy-button,
+.copy-button:hover,
+.copy-button:focus-visible {
+  opacity: 1;
+}
+
+.copy-button:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.copy-button__done {
+  color: var(--bs-success);
 }
 
 .info-popover {

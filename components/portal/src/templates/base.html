@@ -28,7 +28,7 @@
                 <span>clusters</span>
               </a>
             </li>
-            {% if perms and perms.can(Action.VIEW_ADMIN) %}
+            {% if perms and perms.can(Action.VIEW_ALL) %}
             <li class="nav-item">
               <a class="nav-link d-flex align-items-center gap-2 {{ 'active' if path.startswith('/admin') else '' }}"
                 {{ 'aria-current=page' if path.startswith('/admin') else '' }}
@@ -195,6 +195,26 @@
         document.addEventListener("hide.bs.modal", function (evt) {
           evt.target.querySelectorAll(".info-popover:popover-open").forEach(function (el) {
             el.hidePopover();
+          });
+        });
+
+        // Copy buttons
+        document.addEventListener("click", function (evt) {
+          const button = evt.target.closest(".copy-button[data-copy]");
+          if (!button) return;
+          const idle = button.querySelector(".copy-button__idle");
+          const done = button.querySelector(".copy-button__done");
+          if (!done.classList.contains("d-none")) return;
+          navigator.clipboard.writeText(button.dataset.copy).then(function () {
+            const title = button.title;
+            idle.classList.add("d-none");
+            done.classList.remove("d-none");
+            button.title = "Copied";
+            setTimeout(function () {
+              done.classList.add("d-none");
+              idle.classList.remove("d-none");
+              button.title = title;
+            }, 1500);
           });
         });
 

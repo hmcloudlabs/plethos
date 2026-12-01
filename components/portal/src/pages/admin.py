@@ -9,7 +9,7 @@ from kube.vclusterclaim_model import VClusterClaim
 from kube.vclusterclaim_repository import VolumeExportError
 from kube.vclusterclaim_service import VClusterClaimAdminService
 from permissions import Action, Permissions
-from roles import DEFAULT_ROLE, Role
+from roles import DEFAULT_ROLE, Role, role_at_least
 from shared.vclusterclaim import State
 from templating import templates
 from utils import (
@@ -53,6 +53,33 @@ def _admin_action_toast(claim: VClusterClaim | None, what_happens: str) -> tuple
         return "This cluster no longer exists.", "error"
 
     return f"Cluster '{claim.spec.name}' ({claim.spec.owner_email}) {what_happens}.", "success"
+
+
+def _own_role_error(
+    perms: Permissions, email: str, role: Role, authz_service: AuthzService
+) -> str | None:
+    """The error for changing your own role to `role`, None if it's someone else's or allowed."""
+
+    if email != perms.email.lower():
+        return None
+
+    if role_at_least(role, perms.role):
+        return "You can only lower your own role."
+
+    other_admins = [
+        e for e, r in authz_service.list_roles().items() if r == Role.ADMIN and e != email
+    ]
+    if perms.role == Role.ADMIN and not other_admins:
+        return "You're the only admin, so you can't change your role."
+
+    return None
+
+
+def _leave_admin_panel(request: Request, message: str) -> Response:
+    """Sends you to your clusters after you lowered your own role, which can lock you out of /admin."""
+
+    set_flash(request, message, level="success")
+    return Response(headers={"HX-Redirect": "/clusters"})
 
 
 def _render_admin_cluster_list(
@@ -151,7 +178,7 @@ def _render_max_team_size_overrides(
 def admin(
     request: Request,
     user: User = Depends(require_user),
-    perms: Permissions = Depends(require(Action.VIEW_ADMIN)),
+    perms: Permissions = Depends(require(Action.VIEW_ALL)),
     vcc_service: VClusterClaimAdminService = Depends(get_vcc_admin_service),
     settings_service: SettingsService = Depends(get_settings_service),
     authz_service: AuthzService = Depends(get_authz_service),
@@ -189,7 +216,7 @@ def admin(
 def admin_cluster_list(
     request: Request,
     user: User = Depends(require_user),
-    perms: Permissions = Depends(require(Action.VIEW_ADMIN)),
+    perms: Permissions = Depends(require(Action.VIEW_ALL)),
     vcc_service: VClusterClaimAdminService = Depends(get_vcc_admin_service),
     authz_service: AuthzService = Depends(get_authz_service),
 ) -> HTMLResponse:
@@ -201,7 +228,7 @@ def admin_cluster_logs(
     object_name: str,
     request: Request,
     user: User = Depends(require_user),
-    perms: Permissions = Depends(require(Action.VIEW_ADMIN)),
+    perms: Permissions = Depends(require(Action.VIEW_ALL)),
     vcc_service: VClusterClaimAdminService = Depends(get_vcc_admin_service),
 ) -> HTMLResponse:
     claim = vcc_service.get(object_name)
@@ -486,30 +513,32 @@ def admin_set_role(
     vcc_service: VClusterClaimAdminService = Depends(get_vcc_admin_service),
     settings_service: SettingsService = Depends(get_settings_service),
     authz_service: AuthzService = Depends(get_authz_service),
-) -> HTMLResponse:
+) -> Response:
     email = email.strip().lower()
 
     error: str | None = None
     if not is_valid_email(email):
         error = "Enter a valid email address."
-    elif email == user.email.lower():
-        error = "You can't change your own role."
+    else:
+        error = _own_role_error(perms, email, role, authz_service)
 
-    success: str | None = None
-    if error is None:
-        authz_service.set_role(email, role)
-        if role == DEFAULT_ROLE:
-            success = f"{email} now has the default role, so they aren't listed."
-        elif role == Role.SUSPENDED:
-            # The role alone would leave their workloads running
-            slept = vcc_service.sleep_all_for_owner(email)
-            success = f"Role of {email} set to suspended. {slept} cluster(s) put to sleep."
-        else:
-            success = f"Role of {email} set to {role.value}."
+    if error:
+        return _render_admin_settings(request, user, settings_service, authz_service, error=error)
 
-    return _render_admin_settings(
-        request, user, settings_service, authz_service, error=error, success=success
-    )
+    authz_service.set_role(email, role)
+    if role == DEFAULT_ROLE:
+        success = f"{email} now has the default role, so they aren't listed."
+    elif role == Role.SUSPENDED:
+        # The role alone would leave their workloads running
+        slept = vcc_service.sleep_all_for_owner(email)
+        success = f"Role of {email} set to suspended. {slept} cluster(s) put to sleep."
+    else:
+        success = f"Role of {email} set to {role.value}."
+
+    if email == perms.email.lower():
+        return _leave_admin_panel(request, success)
+
+    return _render_admin_settings(request, user, settings_service, authz_service, success=success)
 
 
 @router.post("/admin/settings/roles/remove", response_class=HTMLResponse)
@@ -520,23 +549,21 @@ def admin_remove_role(
     perms: Permissions = Depends(require(Action.MANAGE_ROLES)),
     settings_service: SettingsService = Depends(get_settings_service),
     authz_service: AuthzService = Depends(get_authz_service),
-) -> HTMLResponse:
+) -> Response:
     email = email.strip().lower()
 
     error: str | None = None
     if not is_valid_email(email):
         error = "Enter a valid email address."
-    elif email == user.email.lower():
-        error = "You can't change your own role."
+    else:
+        error = _own_role_error(perms, email, DEFAULT_ROLE, authz_service)
 
     if error:
         return _render_admin_settings(request, user, settings_service, authz_service, error=error)
 
     authz_service.remove_role(email)
-    return _render_admin_settings(
-        request,
-        user,
-        settings_service,
-        authz_service,
-        success=f"{email} was reset to the default role.",
-    )
+    success = f"{email} was reset to the default role."
+    if email == perms.email.lower():
+        return _leave_admin_panel(request, success)
+
+    return _render_admin_settings(request, user, settings_service, authz_service, success=success)

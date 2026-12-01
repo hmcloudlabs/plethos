@@ -65,7 +65,7 @@ To run the portal and controller together locally:
    quotas:
    ```bash
    kubectl create configmap plethos-portal-authz-roles -n plethos-system \
-     --from-literal=userRoles='{"admin@example.com":"admin","testuser2@example.com":"lecturer","testuser3@example.com":"suspended"}'
+     --from-file=userRoles=components/portal/dev-setup/user-roles.json
    kubectl create configmap plethos-portal-authz-rules -n plethos-system \
      --from-file=permissionRules=charts/plethos/files/permission-rules.json
    kubectl create configmap plethos-portal-settings -n plethos-system \
