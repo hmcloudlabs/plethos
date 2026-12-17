@@ -163,5 +163,19 @@
         {% endif %}
       </div>
     </div>
+
+    {% if perms and perms.can(Action.EXPORT_PORTAL_DATA) %}
+    <div class="col-12">
+      <span class="bento__label d-block">Backup</span>
+      <a
+        class="btn btn-outline-primary mt-2"
+        href="/admin/settings/export"
+        data-success-toast="Settings and roles downloaded."
+      >
+        {{ icon("download") }} Download settings and roles
+      </a>
+      <div class="form-text">{{ admin_texts.export_help() }}</div>
+    </div>
+    {% endif %}
   </div>
 </div>

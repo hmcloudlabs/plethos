@@ -15,6 +15,7 @@ dependencies = [
     "kubernetes>=30",
     "markdown>=3.7",
     "starlette-csrf>=3.0.0",
+    "pyyaml>=6.0",
 ]
 
 [tool.uv]

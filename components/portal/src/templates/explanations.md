@@ -1,9 +1,10 @@
 {% import "texts/roles.html" as role_texts %}
 {% import "texts/clusters.html" as texts %}
-# Guides
+# Explanations
 
-This guide explains how Plethos works: what your cluster is, what its status and buttons mean, and what happens
-when it sleeps, is shared or expires. If you want to get something done step by step, see the
+This page explains how Plethos works: what your cluster is, what its status and buttons mean, and what happens
+when it sleeps, is shared or expires. The docs are split into explanations for understanding how something works
+and how-tos for getting something done (following [Diátaxis](https://diataxis.fr/)). If you want to get something done step by step, see the
 [how-tos](/how-tos); to create your first cluster and connect to it, start with
 [Create your first cluster and connect to it](/how-tos/gp-a2).
 

@@ -12,7 +12,7 @@ informed:
 
 All of Plethos's state lives in one of two places:
 
-* in the `plethos-system` namespace: contains every `VClusterClaim` (ownership, members, expiry annotations) and the `plethos-portal-settings` ConfigMap.
+* in the `plethos-system` namespace: contains every `VClusterClaim` (ownership, members, expiry annotations) and the `plethos-portal-mutable-data` ConfigMap (roles, limits and overrides).
 * in one of the namespaces created per `VClusterClaim`: contains the vClusters `StatefulSet`, the K8s objects the owner created inside the vCluster, any workload PVCs (the data their applications created).
 
 None of this is currently backed up. Deleting a claims namespace by mistake, or losing the host clusters storage, destroys a users cluster permanently.

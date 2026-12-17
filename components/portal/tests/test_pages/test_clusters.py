@@ -7,7 +7,7 @@ from markupsafe import escape
 from auth import User, require_user
 from conftest import make_test_client
 from config import config
-from kube.settings_service import SettingsService
+from kube.settings_logic_service import SettingsLogicService
 from kube.vclusterclaim_model import ExpiryAnnotation
 from kube.vclusterclaim_repository import VClusterClaimAlreadyExistsError
 from kube.vclusterclaim_service import ActionNotAllowedError, VClusterClaimUserService
@@ -17,7 +17,7 @@ from pages.clusters import (
     _pending_renewal,
     _validate_new_cluster,
     get_authz_service,
-    get_settings_service,
+    get_settings_logic_service,
     get_vcc_user_service,
 )
 from permissions import Reason
@@ -61,8 +61,8 @@ def vcc_service(make_owned_claim, make_shared_claim):
 
 
 @pytest.fixture
-def settings_service():
-    service = create_autospec(SettingsService, instance=True)
+def settings_logic_service():
+    service = create_autospec(SettingsLogicService, instance=True)
     service.max_clusters_per_user.return_value = 5
     service.expiry_period_days.return_value = 90
     service.max_team_size.return_value = 5
@@ -70,10 +70,10 @@ def settings_service():
 
 
 @pytest.fixture
-def client(user, vcc_service, settings_service, authz_service):
+def client(user, vcc_service, settings_logic_service, authz_service):
     app.dependency_overrides[require_user] = lambda: user
     app.dependency_overrides[get_vcc_user_service] = lambda: vcc_service
-    app.dependency_overrides[get_settings_service] = lambda: settings_service
+    app.dependency_overrides[get_settings_logic_service] = lambda: settings_logic_service
     app.dependency_overrides[get_authz_service] = lambda: authz_service
 
     yield make_test_client("/clusters")
@@ -482,17 +482,19 @@ class TestCreateCluster:
         vcc_service.create.assert_not_called()
 
     def test_rejects_when_quota_is_reached(
-        self, client, vcc_service, settings_service, make_owned_claim
+        self, client, vcc_service, settings_logic_service, make_owned_claim
     ):
-        settings_service.max_clusters_per_user.return_value = 1
+        settings_logic_service.max_clusters_per_user.return_value = 1
         vcc_service.list_for_owner.return_value = [make_owned_claim()]
 
         client.post("/clusters", data={"name": "test-cluster"})
 
         vcc_service.create.assert_not_called()
 
-    def test_creates_the_cluster_when_valid(self, client, vcc_service, settings_service, user):
-        settings_service.max_clusters_per_user.return_value = 5
+    def test_creates_the_cluster_when_valid(
+        self, client, vcc_service, settings_logic_service, user
+    ):
+        settings_logic_service.max_clusters_per_user.return_value = 5
 
         client.post("/clusters", data={"name": "test-cluster"})
 
@@ -500,8 +502,8 @@ class TestCreateCluster:
         assert vcc_service.create.call_args.args[0] == user.sub
         assert vcc_service.create.call_args.args[2] == "test-cluster"
 
-    def test_rejects_a_duplicate_name(self, client, vcc_service, settings_service):
-        settings_service.max_clusters_per_user.return_value = 5
+    def test_rejects_a_duplicate_name(self, client, vcc_service, settings_logic_service):
+        settings_logic_service.max_clusters_per_user.return_value = 5
         vcc_service.create.side_effect = VClusterClaimAlreadyExistsError("u123-test-cluster")
 
         res = client.post("/clusters", data={"name": "test-cluster"})
@@ -527,13 +529,13 @@ class TestClusterInvitation:
         vcc_service.invite_member.assert_not_called()
 
     def test_rejects_when_team_quota_is_reached(
-        self, client, vcc_service, settings_service, user, make_vcluster_claim
+        self, client, vcc_service, settings_logic_service, user, make_vcluster_claim
     ):
         vcc_service.get.return_value = make_vcluster_claim(
             owner_subject=user.sub, members=[Member(email="existing@example.com")]
         )
 
-        settings_service.max_team_size.return_value = 1
+        settings_logic_service.max_team_size.return_value = 1
 
         res = client.post("/clusters/u123-test-cluster/members", data={"email": "new@example.com"})
 
@@ -541,11 +543,11 @@ class TestClusterInvitation:
         vcc_service.invite_member.assert_not_called()
 
     def test_sends_invite_email_on_success(
-        self, client, vcc_service, settings_service, user, make_vcluster_claim, monkeypatch
+        self, client, vcc_service, settings_logic_service, user, make_vcluster_claim, monkeypatch
     ):
         claim = make_vcluster_claim(owner_subject=user.sub)
         vcc_service.get.return_value = claim
-        settings_service.max_team_size.return_value = 5
+        settings_logic_service.max_team_size.return_value = 5
         vcc_service.invite_member.return_value = (claim, "some-token")
 
         sent_email_args = {}
@@ -560,11 +562,11 @@ class TestClusterInvitation:
         assert "Invite sent to new@example.com" in res.text
 
     def test_shows_an_error_if_the_invite_email_could_not_be_sent(
-        self, client, vcc_service, settings_service, user, make_vcluster_claim, monkeypatch
+        self, client, vcc_service, settings_logic_service, user, make_vcluster_claim, monkeypatch
     ):
         claim = make_vcluster_claim(owner_subject=user.sub)
         vcc_service.get.return_value = claim
-        settings_service.max_team_size.return_value = 5
+        settings_logic_service.max_team_size.return_value = 5
         vcc_service.invite_member.return_value = (claim, "some-token")
 
         def failed_email(**mail_args):
@@ -616,7 +618,7 @@ class TestInvitesForAccountsThatMayNotJoin:
         self,
         client,
         vcc_service,
-        settings_service,
+        settings_logic_service,
         owned_claim,
         monkeypatch,
         roles,
@@ -625,7 +627,7 @@ class TestInvitesForAccountsThatMayNotJoin:
         message,
     ):
         roles["olga@example.com"] = role
-        settings_service.max_team_size.return_value = 5
+        settings_logic_service.max_team_size.return_value = 5
         vcc_service.invite_member.side_effect = ActionNotAllowedError(owned_claim, reason)
         sent = []
         monkeypatch.setattr("pages.clusters.send_email", lambda **mail: sent.append(mail))
@@ -732,9 +734,9 @@ class TestInviteALecturer:
         assert "<option selected>No other lecturers to invite</option>" in res.text
 
     def test_inviting_a_picked_lecturer_uses_the_regular_invite_flow(
-        self, client, vcc_service, settings_service, owned_claim, monkeypatch, roles
+        self, client, vcc_service, settings_logic_service, owned_claim, monkeypatch, roles
     ):
-        settings_service.max_team_size.return_value = 5
+        settings_logic_service.max_team_size.return_value = 5
         roles["ted@example.com"] = Role.LECTURER
         vcc_service.invite_member.return_value = (owned_claim, "some-token")
         monkeypatch.setattr("pages.clusters.send_email", lambda **mail_args: None)
@@ -796,7 +798,7 @@ class TestManageMembersExplainsItself:
         res = client.get(f"/clusters/{owned_claim.object_name}/members")
 
         assert "Members can do everything you can, except delete the cluster" in res.text
-        assert 'href="/guides#sharing-a-cluster"' in res.text
+        assert 'href="/explanations#sharing-a-cluster"' in res.text
 
     def test_the_email_field_says_which_address(self, client, owned_claim):
         res = client.get(f"/clusters/{owned_claim.object_name}/members")
@@ -813,22 +815,22 @@ class TestManageMembersExplainsItself:
         assert 'aria-describedby="invite-lecturer-help"' in res.text
         assert "Lecturers only see your cluster if you invite them." in res.text
 
-    def test_says_how_many_members_are_left(self, client, owned_claim, settings_service):
-        settings_service.max_team_size.return_value = 3
+    def test_says_how_many_members_are_left(self, client, owned_claim, settings_logic_service):
+        settings_logic_service.max_team_size.return_value = 3
 
         res = client.get(f"/clusters/{owned_claim.object_name}/members")
 
-        settings_service.max_team_size.assert_called_with(owned_claim.spec.owner_email)
+        settings_logic_service.max_team_size.assert_called_with(owned_claim.spec.owner_email)
         assert "You can add 2 more members." in res.text
         email_form = res.text[res.text.index('type="email"') :]
         assert "Add</button>" in email_form
         assert "disabled>" not in email_form[: email_form.index("Add</button>")]
 
     def test_at_the_limit_inviting_is_disabled_with_the_reason(
-        self, client, owned_claim, settings_service, roles
+        self, client, owned_claim, settings_logic_service, roles
     ):
         roles["ted@example.com"] = Role.LECTURER
-        settings_service.max_team_size.return_value = 1
+        settings_logic_service.max_team_size.return_value = 1
 
         res = client.get(f"/clusters/{owned_claim.object_name}/members")
 
@@ -836,8 +838,10 @@ class TestManageMembersExplainsItself:
         assert res.text.count('title="This cluster has reached its limit of 1 member"') == 2
         assert res.text.count('btn btn-sm btn-primary" disabled>') == 2
 
-    def test_the_limit_is_also_shown_after_an_invite(self, client, owned_claim, settings_service):
-        settings_service.max_team_size.return_value = 1
+    def test_the_limit_is_also_shown_after_an_invite(
+        self, client, owned_claim, settings_logic_service
+    ):
+        settings_logic_service.max_team_size.return_value = 1
 
         res = client.post(
             f"/clusters/{owned_claim.object_name}/members", data={"email": "new@example.com"}
@@ -921,14 +925,14 @@ class TestNewClusterExplainsWhatAClusterIsFor:
         card = res.text[res.text.index("New cluster") : res.text.index('id="name"')]
         assert "your own Kubernetes environment" in card
         assert "one per lecture or project" in card
-        assert 'href="/guides#cluster-expiration"' in card
+        assert 'href="/explanations#cluster-expiration"' in card
 
-    def test_names_the_owners_expiry_period(self, client, settings_service, user):
-        settings_service.expiry_period_days.return_value = 180
+    def test_names_the_owners_expiry_period(self, client, settings_logic_service, user):
+        settings_logic_service.expiry_period_days.return_value = 180
 
         res = client.get("/clusters")
 
-        settings_service.expiry_period_days.assert_called_with(user.email)
+        settings_logic_service.expiry_period_days.assert_called_with(user.email)
         assert "It runs for 180 days" in res.text
         assert "renews it for another 180 days" in res.text
 
@@ -946,9 +950,9 @@ class TestNewClusterShowsTheLimit:
         [(3, "You can create 2 more clusters."), (2, "You can create 1 more cluster.")],
     )
     def test_says_how_many_clusters_are_left(
-        self, client, vcc_service, settings_service, make_owned_claim, max_clusters, message
+        self, client, vcc_service, settings_logic_service, make_owned_claim, max_clusters, message
     ):
-        settings_service.max_clusters_per_user.return_value = max_clusters
+        settings_logic_service.max_clusters_per_user.return_value = max_clusters
         vcc_service.list_for_owner.return_value = [make_owned_claim(name="a")]
 
         res = client.get("/clusters")
@@ -956,9 +960,9 @@ class TestNewClusterShowsTheLimit:
         assert message in res.text
 
     def test_at_the_limit_the_button_is_disabled_with_the_reason(
-        self, client, vcc_service, settings_service, make_owned_claim
+        self, client, vcc_service, settings_logic_service, make_owned_claim
     ):
-        settings_service.max_clusters_per_user.return_value = 1
+        settings_logic_service.max_clusters_per_user.return_value = 1
         vcc_service.list_for_owner.return_value = [make_owned_claim(name="a")]
 
         res = client.get("/clusters")
@@ -975,10 +979,10 @@ class TestNewClusterShowsTheLimit:
             "disabled>" not in res.text[res.text.index('id="name"') : res.text.index("name-help")]
         )
 
-    def test_the_limit_is_the_users_own(self, client, settings_service, user):
+    def test_the_limit_is_the_users_own(self, client, settings_logic_service, user):
         client.get("/clusters")
 
-        settings_service.max_clusters_per_user.assert_called_with(user.email)
+        settings_logic_service.max_clusters_per_user.assert_called_with(user.email)
 
 
 class TestStatusColumnExplainsTheStatuses:
@@ -1010,12 +1014,12 @@ class TestStatusColumnExplainsTheStatuses:
         popover = res.text[res.text.index('id="status-help"') :]
         assert f"<dt>{status}" in popover or f"{status}&hellip;</dt>" in popover
 
-    def test_mentions_the_badge_message_and_links_the_guide(self, client):
+    def test_mentions_the_badge_message_and_links_the_explanation(self, client):
         res = client.get("/clusters")
 
         popover = res.text[res.text.index('id="status-help"') :]
         assert "Hover a status badge" in popover
-        assert 'href="/guides#cluster-status"' in popover
+        assert 'href="/explanations#cluster-status"' in popover
 
     def test_small_screens_get_the_button_by_the_heading(self, client):
         res = client.get("/clusters")
@@ -1040,7 +1044,7 @@ class TestExpiryPopoverExplainsKeepAlive:
         assert "<dt>Expired</dt>" in popover
         assert "starts the cluster's full runtime again from today" in popover
         assert "An expired cluster stays asleep" in popover
-        assert 'href="/guides#cluster-expiration"' in popover
+        assert 'href="/explanations#cluster-expiration"' in popover
 
 
 class TestPublicUrlExplainsItself:
@@ -1078,7 +1082,7 @@ class TestPublicUrlExplainsItself:
         popover = dialog[dialog.index('id="http-help-u123-test-cluster"') :]
         assert 'popover="auto"' in popover[:120]
         assert "It leads to the Service" in popover
-        assert 'href="/guides#exposing-an-application-publicly"' in popover
+        assert 'href="/explanations#exposing-an-application-publicly"' in popover
 
     def test_the_dialog_says_what_the_platform_shields(self, list_one):
         html = list_one()
@@ -1198,13 +1202,13 @@ class TestActionsColumnExplainsTheActions:
 
         assert action in self._actions_popover(res.text)
 
-    def test_the_popover_links_the_guide(self, client):
+    def test_the_popover_links_the_explanation(self, client):
         res = client.get("/clusters")
 
         assert res.text.index('id="actions-help"') > res.text.index('id="shared-cluster-list"')
         assert "A greyed-out button with a lock" in self._actions_popover(res.text)
         assert (
-            'href="/guides#managing-your-cluster"'
+            'href="/explanations#managing-your-cluster"'
             in res.text[res.text.index('id="actions-help"') :]
         )
 
@@ -1266,8 +1270,8 @@ class TestEmptyListShowsTheWayIn:
 
 class TestExpiryWarningSitsWithTheStatus:
     @pytest.fixture
-    def list_one(self, client, vcc_service, settings_service, make_owned_claim):
-        settings_service.expiry_period_days.return_value = 30
+    def list_one(self, client, vcc_service, settings_logic_service, make_owned_claim):
+        settings_logic_service.expiry_period_days.return_value = 30
         vcc_service.list_shared_with.return_value = []
 
         def _list(annotations):
@@ -1637,13 +1641,14 @@ class TestCheckPendingRenewals:
                 ExpiryAnnotation.SLEEP_WARNING: "True",
             }
         )
-        settings_service = create_autospec(SettingsService, instance=True)
-        settings_service.expiry_period_days.return_value = 200
+        settings_logic_service = create_autospec(SettingsLogicService, instance=True)
+        settings_logic_service.expiry_period_days.return_value = 200
 
         expected_date = (
             datetime(2024, 1, 1, tzinfo=UTC) + timedelta(days=200 + config.grace_period_days)
         ).strftime("%Y-%m-%d")
         assert (
-            _pending_renewal([claim], settings_service)[claim.object_name]["date"] == expected_date
+            _pending_renewal([claim], settings_logic_service)[claim.object_name]["date"]
+            == expected_date
         )
-        settings_service.expiry_period_days.assert_called_once_with(claim.spec.owner_email)
+        settings_logic_service.expiry_period_days.assert_called_once_with(claim.spec.owner_email)

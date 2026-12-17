@@ -52,6 +52,7 @@ EXPECTED_WITHOUT_CLUSTER: dict[Action, frozenset[Role]] = {
     Action.OPERATE_ANY_CLUSTER: frozenset({Role.ADMIN}),
     Action.MANAGE_SETTINGS: frozenset({Role.ADMIN}),
     Action.MANAGE_ROLES: frozenset({Role.ADMIN}),
+    Action.EXPORT_PORTAL_DATA: frozenset({Role.ADMIN}),
 }
 
 # Whether the role alone is enough for an action, before looking at a cluster

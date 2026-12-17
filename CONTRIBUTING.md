@@ -61,17 +61,13 @@ To run the portal and controller together locally:
    The controller creates one `helm-installer` ServiceAccount per vCluster namespace and
    binds it to this ClusterRole. This ServiceAccount is used to install the `vCluster` chart 
    into the corresponding namespace.
-4. Seed the portal's `ConfigMap`s: user roles, permission rules (from the chart's default file) and
-   quotas:
+4. Seed the portal's `ConfigMap`s: permission rules (from the chart's default file) and user roles.
+   The portal fills in the quotas when it starts:
    ```bash
-   kubectl create configmap plethos-portal-authz-roles -n plethos-system \
-     --from-file=userRoles=components/portal/dev-setup/user-roles.json
    kubectl create configmap plethos-portal-authz-rules -n plethos-system \
      --from-file=permissionRules=charts/plethos/files/permission-rules.json
-   kubectl create configmap plethos-portal-settings -n plethos-system \
-     --from-literal=maxVclustersPerUser="5" \
-     --from-literal=maxVclustersLecturer="10" \
-     --from-literal=maxTeamSize="5"
+   kubectl create configmap plethos-portal-mutable-data -n plethos-system \
+     --from-file=userRoles=components/portal/dev-setup/user-roles.json
    ```
 5. Start Keycloak as a local IdP that the portal authenticates against (includes Mailpit):
    ```bash

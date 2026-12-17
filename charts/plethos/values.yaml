@@ -2,6 +2,24 @@
 # Install into its own namespace, e.g.:
 #   helm install plethos ./charts/plethos -n plethos-system --create-namespace -f my-values.yaml
 
+# ==================================================================================================
+# INITIAL VALUES: check these before the first install
+#
+# The portal writes them into the ConfigMap plethos-portal-mutable-data when it creates it, and
+# fills in keys that are missing there. From then on the portal only uses that ConfigMap, where
+# admins change the values in the admin panel. Changing them here later has no effect on a running
+# install. Helm doesn't manage that ConfigMap, so it survives upgrades and uninstalls.
+# ==================================================================================================
+
+# Emails that get the admin role. Everyone else has the default role until an admin changes it.
+initialAdminEmails: []
+initialMaxVclustersPerUser: 5
+# Cluster limit for lecturers and admins. Leave empty to give them the per-user limit.
+initialMaxVclustersLecturer: 10
+initialMaxTeamSize: 5
+
+# ==================================================================================================
+
 
 # Versions of vCluster the controller can provision. Must be a comma-separated list.
 # The portal always provisions new vCluster with the latest version in that list.
@@ -56,20 +74,9 @@ portal:
   # reachable URL in production, not the default localhost one, or those links will be broken.
   baseUrl: "http://localhost:8000"
 
-  # Portal admin settings ConfigMap. These are initial defaults only: they are applied on the first
-  # install, afterwards the live values (editable in the portal's admin UI) are kept on upgrades.
-  settings:
-    maxVclustersPerUser: 5
-    # Cluster limit for lecturers and admins. Leave empty to give them the global limit.
-    maxVclustersLecturer: 10
-    maxTeamSize: 5
-
-  # Access control (ConfigMaps plethos-portal-authz-roles and plethos-portal-authz-rules).
+  # Access control (ConfigMap plethos-portal-authz-rules). The roles are set with
+  # initialAdminEmails above.
   authz:
-    # Initial role assignments (email -> suspended | lecturer | admin; everyone else has the default role).
-    # Applied on the first install only; afterwards admins manage roles in the portal's admin UI and
-    # upgrades keep the live value.
-    userRoles: '{"admin@example.com":"admin"}'
     # What each role may do. The defaults are in files/permission-rules.json; entries here are merged
     # over them per action and field and rewritten on every upgrade, e.g. to let members delete:
     #   permissionRules:

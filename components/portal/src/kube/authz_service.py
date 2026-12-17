@@ -6,6 +6,7 @@ from kubernetes.client.exceptions import ApiException
 
 from config import config
 from kube.client import core_v1_api
+from kube.mutable_data_service import MutableDataKey, MutableDataService
 from permissions import Rules, load_rules
 from roles import DEFAULT_ROLE, Role
 from ttl_cache import TTLCache
@@ -13,10 +14,8 @@ from ttl_cache import TTLCache
 logger = logging.getLogger(__name__)
 
 
-# Roles and rules have their own ConfigMaps, so RBAC can let the portal change roles but not rules
-_ROLES_CONFIGMAP_NAME = "plethos-portal-authz-roles"
+# The rules are managed by Helm and only read here, the roles are in the portal's mutable data
 _RULES_CONFIGMAP_NAME = "plethos-portal-authz-rules"
-_USER_ROLES_KEY = "userRoles"
 _PERMISSION_RULES_KEY = "permissionRules"
 
 _ROLES_CACHE_KEY = "roles"
@@ -37,6 +36,7 @@ class AuthzService:
     ) -> None:
         self._core = core_api or core_v1_api()
         self._namespace = namespace or config.claims_namespace
+        self._data = MutableDataService(self._core, self._namespace)
 
     def _read_data(self, configmap_name: str) -> dict[str, str]:
         cm = cast(
@@ -49,7 +49,7 @@ class AuthzService:
         """Every user with a role other than the default one."""
 
         def fetch() -> dict[str, Role]:
-            raw = self._read_data(_ROLES_CONFIGMAP_NAME).get(_USER_ROLES_KEY)
+            raw = self._data.read().get(MutableDataKey.USER_ROLES)
             if not raw:
                 return {}
 
@@ -81,10 +81,8 @@ class AuthzService:
         else:
             roles[email] = role
 
-        self._core.patch_namespaced_config_map(
-            name=_ROLES_CONFIGMAP_NAME,
-            namespace=self._namespace,
-            body={"data": {_USER_ROLES_KEY: json.dumps({e: r.value for e, r in roles.items()})}},
+        self._data.patch(
+            {MutableDataKey.USER_ROLES: json.dumps({e: r.value for e, r in roles.items()})}
         )
         _roles_cache.invalidate(_ROLES_CACHE_KEY)
         logger.info(f"Role of {email} set to {role}")

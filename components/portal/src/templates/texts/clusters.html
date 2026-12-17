@@ -11,7 +11,7 @@ resources you know (Deployments, Services, Volumes, &hellip;) and the usual tool
 <code>kubectl</code> and Helm. Create one per lecture or project and set up all its components in it.
 It runs for {{ '%g'|format(expiry_days) }} days; before that you get an email, and
 <strong>Keep alive</strong> renews it for another {{ '%g'|format(expiry_days) }} days from that day.
-<a href="/guides#cluster-expiration">More about expiry</a>
+<a href="/explanations#cluster-expiration">More about expiry</a>
 {%- endmacro %}
 
 {# How many more clusters the user may create. #}
@@ -51,7 +51,7 @@ Hover a status badge to see the latest message from the platform.
 {% macro members_intro() -%}
 Members can do everything you can, except delete the cluster or change who has access: download the
 kubeconfig and work in the cluster, sleep, wake, keep it alive and download its data.
-<a href="/guides#sharing-a-cluster">More about sharing</a>
+<a href="/explanations#sharing-a-cluster">More about sharing</a>
 {%- endmacro %}
 
 {# Help below the email field. #}

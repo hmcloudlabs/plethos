@@ -38,6 +38,7 @@
               </a>
             </li>
             {% endif %}
+            <li class="nav-divider" aria-hidden="true"></li>
             <li class="nav-item">
               <a class="nav-link d-flex align-items-center gap-2 {{ 'active' if path.startswith('/how-tos') else '' }}"
                 {{ 'aria-current=page' if path.startswith('/how-tos') else '' }}
@@ -47,11 +48,11 @@
               </a>
             </li>
             <li class="nav-item">
-              <a class="nav-link d-flex align-items-center gap-2 {{ 'active' if path.startswith('/guides') else '' }}"
-                {{ 'aria-current=page' if path.startswith('/guides') else '' }}
-                href="/guides">
+              <a class="nav-link d-flex align-items-center gap-2 {{ 'active' if path.startswith('/explanations') else '' }}"
+                {{ 'aria-current=page' if path.startswith('/explanations') else '' }}
+                href="/explanations">
                 {{ icon("book") }}
-                <span>guides</span>
+                <span>explanations</span>
               </a>
             </li>
           </ul>
@@ -108,6 +109,7 @@
       {% endif %}
     </div>
     <template id="error-toast-template">{{ toast("", "error") }}</template>
+    <template id="success-toast-template">{{ toast("", "success") }}</template>
 
     <main class="container py-4 {% block main_class %}{% endblock %}">{% block content %}{% endblock %}</main>
 
@@ -139,13 +141,17 @@
       // Auto-show any server-rendered toast (e.g. flash messages) on page load.
       document.querySelectorAll("#toast-container .toast").forEach(showToast);
 
-      function showErrorToast(message) {
+      function showMessageToast(message, level) {
         const container = document.getElementById("toast-container");
-        const template = document.getElementById("error-toast-template");
+        const template = document.getElementById(level + "-toast-template");
         const toastEl = template.content.firstElementChild.cloneNode(true);
         toastEl.querySelector(".toast-body").textContent = message;
         container.appendChild(toastEl);
         showToast(toastEl);
+      }
+
+      function showErrorToast(message) {
+        showMessageToast(message, "error");
       }
 
       // The create form swaps the whole <body>, which runs this script again on a <body> element that
@@ -168,11 +174,17 @@
           }
         });
 
-        // Any other failed response 
+        // Any other failed response
         document.body.addEventListener("htmx:responseError", function (evt) {
           showErrorToast(
             "Something went wrong (error " + evt.detail.xhr.status + "). Please reload the page and try again."
           );
+        });
+
+        document.addEventListener("click", function (evt) {
+          const link = evt.target.closest("[data-success-toast]");
+          if (!link) return;
+          showMessageToast(link.dataset.successToast, "success");
         });
 
         // Info popovers

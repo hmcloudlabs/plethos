@@ -4,7 +4,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from auth import User, require, require_user
 from kube.authz_service import AuthzService, get_authz_service
-from kube.settings_service import SettingsService, get_settings_service
+from kube.mutable_data_service import MutableDataService, get_mutable_data_service
+from kube.settings_logic_service import SettingsLogicService, get_settings_logic_service
 from kube.vclusterclaim_model import VClusterClaim
 from kube.vclusterclaim_repository import VolumeExportError
 from kube.vclusterclaim_service import VClusterClaimAdminService
@@ -118,7 +119,7 @@ def _render_admin_owner_list(
 def _render_admin_settings(
     request: Request,
     user: User,
-    settings_service: SettingsService,
+    settings_logic_service: SettingsLogicService,
     authz_service: AuthzService,
     *,
     error: str | None = None,
@@ -131,9 +132,9 @@ def _render_admin_settings(
             "user": user,
             "roles": list(Role),
             "user_roles": authz_service.list_roles(),
-            "max_clusters_per_user": settings_service.max_clusters_per_user(),
-            "max_clusters_lecturer": settings_service.max_clusters_lecturer(),
-            "max_team_size": settings_service.max_team_size(),
+            "max_clusters_per_user": settings_logic_service.max_clusters_per_user(),
+            "max_clusters_lecturer": settings_logic_service.max_clusters_lecturer(),
+            "max_team_size": settings_logic_service.max_team_size(),
             "error": error,
             "success": success,
         },
@@ -141,7 +142,7 @@ def _render_admin_settings(
 
 
 def _render_max_clusters_overrides(
-    request: Request, settings_service: SettingsService, *, error: str | None = None
+    request: Request, settings_logic_service: SettingsLogicService, *, error: str | None = None
 ) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
@@ -151,14 +152,14 @@ def _render_max_clusters_overrides(
             "add_url": "/admin/settings/max-clusters/override",
             "remove_url": "/admin/settings/max-clusters/override/remove",
             "value_field": "max_clusters",
-            "overrides": settings_service.max_clusters_overrides(),
+            "overrides": settings_logic_service.max_clusters_overrides(),
             "error": error,
         },
     )
 
 
 def _render_max_team_size_overrides(
-    request: Request, settings_service: SettingsService, *, error: str | None = None
+    request: Request, settings_logic_service: SettingsLogicService, *, error: str | None = None
 ) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
@@ -168,7 +169,7 @@ def _render_max_team_size_overrides(
             "add_url": "/admin/settings/max-team-size/override",
             "remove_url": "/admin/settings/max-team-size/override/remove",
             "value_field": "max_team_size",
-            "overrides": settings_service.max_team_size_overrides(),
+            "overrides": settings_logic_service.max_team_size_overrides(),
             "error": error,
         },
     )
@@ -180,7 +181,7 @@ def admin(
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.VIEW_ALL)),
     vcc_service: VClusterClaimAdminService = Depends(get_vcc_admin_service),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
     authz_service: AuthzService = Depends(get_authz_service),
 ) -> HTMLResponse:
     flash = pop_flash(request)
@@ -203,9 +204,9 @@ def admin(
             "stats": stats,
             "roles": list(Role),
             "user_roles": authz_service.list_roles(),
-            "max_clusters_per_user": settings_service.max_clusters_per_user(),
-            "max_clusters_lecturer": settings_service.max_clusters_lecturer(),
-            "max_team_size": settings_service.max_team_size(),
+            "max_clusters_per_user": settings_logic_service.max_clusters_per_user(),
+            "max_clusters_lecturer": settings_logic_service.max_clusters_lecturer(),
+            "max_team_size": settings_logic_service.max_team_size(),
             "flash_message": flash[0] if flash else None,
             "flash_level": flash[1] if flash else None,
         },
@@ -355,7 +356,7 @@ def admin_set_max_clusters(
     max_clusters_per_user: int = Form(...),
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_SETTINGS)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
     authz_service: AuthzService = Depends(get_authz_service),
 ) -> HTMLResponse:
     error: str | None = None
@@ -363,11 +364,11 @@ def admin_set_max_clusters(
     if max_clusters_per_user < 1:
         error = "Max clusters per user must be at least 1."
     else:
-        settings_service.set_max_clusters_per_user(max_clusters_per_user)
+        settings_logic_service.set_max_clusters_per_user(max_clusters_per_user)
         success = f"Max clusters per user set to {max_clusters_per_user}."
 
     return _render_admin_settings(
-        request, user, settings_service, authz_service, error=error, success=success
+        request, user, settings_logic_service, authz_service, error=error, success=success
     )
 
 
@@ -377,7 +378,7 @@ def admin_set_max_clusters_lecturer(
     max_clusters_lecturer: int = Form(...),
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_SETTINGS)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
     authz_service: AuthzService = Depends(get_authz_service),
 ) -> HTMLResponse:
     error: str | None = None
@@ -385,11 +386,11 @@ def admin_set_max_clusters_lecturer(
     if max_clusters_lecturer < 1:
         error = "Max clusters per lecturer must be at least 1."
     else:
-        settings_service.set_max_clusters_lecturer(max_clusters_lecturer)
+        settings_logic_service.set_max_clusters_lecturer(max_clusters_lecturer)
         success = f"Max clusters per lecturer set to {max_clusters_lecturer}."
 
     return _render_admin_settings(
-        request, user, settings_service, authz_service, error=error, success=success
+        request, user, settings_logic_service, authz_service, error=error, success=success
     )
 
 
@@ -399,7 +400,7 @@ def admin_set_max_team_size(
     max_team_size: int = Form(...),
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_SETTINGS)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
     authz_service: AuthzService = Depends(get_authz_service),
 ) -> HTMLResponse:
     error: str | None = None
@@ -407,11 +408,11 @@ def admin_set_max_team_size(
     if max_team_size < 1:
         error = "Max team size must be at least 1."
     else:
-        settings_service.set_max_team_size(max_team_size)
+        settings_logic_service.set_max_team_size(max_team_size)
         success = f"Max team size set to {max_team_size}."
 
     return _render_admin_settings(
-        request, user, settings_service, authz_service, error=error, success=success
+        request, user, settings_logic_service, authz_service, error=error, success=success
     )
 
 
@@ -420,9 +421,9 @@ def admin_max_clusters_overrides(
     request: Request,
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_SETTINGS)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> HTMLResponse:
-    return _render_max_clusters_overrides(request, settings_service)
+    return _render_max_clusters_overrides(request, settings_logic_service)
 
 
 @router.post("/admin/settings/max-clusters/override", response_class=HTMLResponse)
@@ -432,7 +433,7 @@ def admin_set_max_clusters_override(
     max_clusters: int = Form(...),
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_SETTINGS)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> HTMLResponse:
     email = email.strip().lower()
 
@@ -442,9 +443,9 @@ def admin_set_max_clusters_override(
     elif max_clusters < 1:
         error = "Max clusters per user must be at least 1."
     else:
-        settings_service.set_max_clusters_override(email, max_clusters)
+        settings_logic_service.set_max_clusters_override(email, max_clusters)
 
-    return _render_max_clusters_overrides(request, settings_service, error=error)
+    return _render_max_clusters_overrides(request, settings_logic_service, error=error)
 
 
 @router.post("/admin/settings/max-clusters/override/remove", response_class=HTMLResponse)
@@ -453,10 +454,10 @@ def admin_remove_max_clusters_override(
     email: str = Form(...),
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_SETTINGS)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> HTMLResponse:
-    settings_service.set_max_clusters_override(email.strip().lower(), None)
-    return _render_max_clusters_overrides(request, settings_service)
+    settings_logic_service.set_max_clusters_override(email.strip().lower(), None)
+    return _render_max_clusters_overrides(request, settings_logic_service)
 
 
 @router.get("/admin/settings/max-team-size/overrides", response_class=HTMLResponse)
@@ -464,9 +465,9 @@ def admin_max_team_size_overrides(
     request: Request,
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_SETTINGS)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> HTMLResponse:
-    return _render_max_team_size_overrides(request, settings_service)
+    return _render_max_team_size_overrides(request, settings_logic_service)
 
 
 @router.post("/admin/settings/max-team-size/override", response_class=HTMLResponse)
@@ -476,7 +477,7 @@ def admin_set_max_team_size_override(
     max_team_size: int = Form(...),
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_SETTINGS)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> HTMLResponse:
     email = email.strip().lower()
 
@@ -486,9 +487,9 @@ def admin_set_max_team_size_override(
     elif max_team_size < 1:
         error = "Max team size must be at least 1."
     else:
-        settings_service.set_max_team_size_override(email, max_team_size)
+        settings_logic_service.set_max_team_size_override(email, max_team_size)
 
-    return _render_max_team_size_overrides(request, settings_service, error=error)
+    return _render_max_team_size_overrides(request, settings_logic_service, error=error)
 
 
 @router.post("/admin/settings/max-team-size/override/remove", response_class=HTMLResponse)
@@ -497,10 +498,10 @@ def admin_remove_max_team_size_override(
     email: str = Form(...),
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_SETTINGS)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> HTMLResponse:
-    settings_service.set_max_team_size_override(email.strip().lower(), None)
-    return _render_max_team_size_overrides(request, settings_service)
+    settings_logic_service.set_max_team_size_override(email.strip().lower(), None)
+    return _render_max_team_size_overrides(request, settings_logic_service)
 
 
 @router.post("/admin/settings/roles/set")
@@ -511,7 +512,7 @@ def admin_set_role(
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_ROLES)),
     vcc_service: VClusterClaimAdminService = Depends(get_vcc_admin_service),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
     authz_service: AuthzService = Depends(get_authz_service),
 ) -> Response:
     email = email.strip().lower()
@@ -523,7 +524,9 @@ def admin_set_role(
         error = _own_role_error(perms, email, role, authz_service)
 
     if error:
-        return _render_admin_settings(request, user, settings_service, authz_service, error=error)
+        return _render_admin_settings(
+            request, user, settings_logic_service, authz_service, error=error
+        )
 
     authz_service.set_role(email, role)
     if role == DEFAULT_ROLE:
@@ -538,7 +541,9 @@ def admin_set_role(
     if email == perms.email.lower():
         return _leave_admin_panel(request, success)
 
-    return _render_admin_settings(request, user, settings_service, authz_service, success=success)
+    return _render_admin_settings(
+        request, user, settings_logic_service, authz_service, success=success
+    )
 
 
 @router.post("/admin/settings/roles/remove", response_class=HTMLResponse)
@@ -547,7 +552,7 @@ def admin_remove_role(
     email: str = Form(...),
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_ROLES)),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
     authz_service: AuthzService = Depends(get_authz_service),
 ) -> Response:
     email = email.strip().lower()
@@ -559,11 +564,28 @@ def admin_remove_role(
         error = _own_role_error(perms, email, DEFAULT_ROLE, authz_service)
 
     if error:
-        return _render_admin_settings(request, user, settings_service, authz_service, error=error)
+        return _render_admin_settings(
+            request, user, settings_logic_service, authz_service, error=error
+        )
 
     authz_service.remove_role(email)
     success = f"{email} was reset to the default role."
     if email == perms.email.lower():
         return _leave_admin_panel(request, success)
 
-    return _render_admin_settings(request, user, settings_service, authz_service, success=success)
+    return _render_admin_settings(
+        request, user, settings_logic_service, authz_service, success=success
+    )
+
+
+@router.get("/admin/settings/export")
+def admin_export_portal_data(
+    user: User = Depends(require_user),
+    perms: Permissions = Depends(require(Action.EXPORT_PORTAL_DATA)),
+    mutable_data_service: MutableDataService = Depends(get_mutable_data_service),
+) -> Response:
+    return Response(
+        content=mutable_data_service.export(),
+        media_type="application/yaml",
+        headers={"Content-Disposition": 'attachment; filename="plethos-portal-mutable-data.yaml"'},
+    )

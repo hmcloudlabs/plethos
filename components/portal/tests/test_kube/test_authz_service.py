@@ -8,13 +8,12 @@ from kubernetes.client.exceptions import ApiException
 from conftest import default_rules_json
 from kube.authz_service import (
     _PERMISSION_RULES_KEY,
-    _ROLES_CONFIGMAP_NAME,
     _RULES_CONFIGMAP_NAME,
-    _USER_ROLES_KEY,
     AuthzService,
     _roles_cache,
     _rules_cache,
 )
+from kube.mutable_data_service import _MUTABLE_DATA_CONFIGMAP_NAME, MutableDataKey, _data_cache
 from permissions import Action
 from roles import Role
 
@@ -25,8 +24,16 @@ _NAMESPACE = "plethos-system"
 def clear_caches():
     """The caches are shared by every AuthzService instance."""
 
+    _data_cache.invalidate_all()
     _roles_cache.invalidate_all()
     _rules_cache.invalidate_all()
+
+
+@pytest.fixture(autouse=True)
+def no_initial_values(monkeypatch):
+    """Keeps the stored data exactly as each test sets it."""
+
+    monkeypatch.setattr("kube.mutable_data_service._initial_data", dict)
 
 
 @pytest.fixture
@@ -42,7 +49,9 @@ def authz(core_api):
 class TestRoles:
     def test_list_roles_parses_the_stored_json(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"bob@example.com": "admin", "ted@example.com": "lecturer"})
+            MutableDataKey.USER_ROLES: json.dumps(
+                {"bob@example.com": "admin", "ted@example.com": "lecturer"}
+            )
         }
 
         assert authz.list_roles() == {
@@ -52,14 +61,18 @@ class TestRoles:
 
     def test_list_roles_ignores_unknown_role_values(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"bob@example.com": "admin", "ted@example.com": "wizard"})
+            MutableDataKey.USER_ROLES: json.dumps(
+                {"bob@example.com": "admin", "ted@example.com": "wizard"}
+            )
         }
 
         assert authz.list_roles() == {"bob@example.com": Role.ADMIN}
 
     def test_list_roles_skips_explicit_default_entries(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"bob@example.com": "admin", "ted@example.com": "default"})
+            MutableDataKey.USER_ROLES: json.dumps(
+                {"bob@example.com": "admin", "ted@example.com": "default"}
+            )
         }
 
         assert authz.list_roles() == {"bob@example.com": Role.ADMIN}
@@ -71,31 +84,31 @@ class TestRoles:
 
     def test_get_role_defaults_to_the_default_role_for_an_unlisted_email(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"bob@example.com": "admin"})
+            MutableDataKey.USER_ROLES: json.dumps({"bob@example.com": "admin"})
         }
 
         assert authz.get_role("ted@example.com") == Role.DEFAULT
 
     def test_get_role_is_case_insensitive(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"ted@example.com": "lecturer"})
+            MutableDataKey.USER_ROLES: json.dumps({"ted@example.com": "lecturer"})
         }
 
         assert authz.get_role("Ted@Example.com") == Role.LECTURER
 
     def test_set_role_adds_a_new_entry(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"ted@example.com": "admin"})
+            MutableDataKey.USER_ROLES: json.dumps({"ted@example.com": "admin"})
         }
 
         authz.set_role("bob@example.com", Role.LECTURER)
 
         core_api.patch_namespaced_config_map.assert_called_once_with(
-            name=_ROLES_CONFIGMAP_NAME,
+            name=_MUTABLE_DATA_CONFIGMAP_NAME,
             namespace=_NAMESPACE,
             body={
                 "data": {
-                    _USER_ROLES_KEY: json.dumps(
+                    MutableDataKey.USER_ROLES: json.dumps(
                         {"ted@example.com": "admin", "bob@example.com": "lecturer"}
                     )
                 }
@@ -104,41 +117,45 @@ class TestRoles:
 
     def test_set_role_overwrites_an_existing_entry(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"ted@example.com": "lecturer"})
+            MutableDataKey.USER_ROLES: json.dumps({"ted@example.com": "lecturer"})
         }
 
         authz.set_role("ted@example.com", Role.ADMIN)
 
         core_api.patch_namespaced_config_map.assert_called_once_with(
-            name=_ROLES_CONFIGMAP_NAME,
+            name=_MUTABLE_DATA_CONFIGMAP_NAME,
             namespace=_NAMESPACE,
-            body={"data": {_USER_ROLES_KEY: json.dumps({"ted@example.com": "admin"})}},
+            body={"data": {MutableDataKey.USER_ROLES: json.dumps({"ted@example.com": "admin"})}},
         )
 
     def test_set_role_to_default_clears_the_entry(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"ted@example.com": "admin", "bob@example.com": "lecturer"})
+            MutableDataKey.USER_ROLES: json.dumps(
+                {"ted@example.com": "admin", "bob@example.com": "lecturer"}
+            )
         }
 
         authz.set_role("ted@example.com", Role.DEFAULT)
 
         core_api.patch_namespaced_config_map.assert_called_once_with(
-            name=_ROLES_CONFIGMAP_NAME,
+            name=_MUTABLE_DATA_CONFIGMAP_NAME,
             namespace=_NAMESPACE,
-            body={"data": {_USER_ROLES_KEY: json.dumps({"bob@example.com": "lecturer"})}},
+            body={"data": {MutableDataKey.USER_ROLES: json.dumps({"bob@example.com": "lecturer"})}},
         )
 
     def test_remove_role_clears_the_entry(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"ted@example.com": "admin", "bob@example.com": "lecturer"})
+            MutableDataKey.USER_ROLES: json.dumps(
+                {"ted@example.com": "admin", "bob@example.com": "lecturer"}
+            )
         }
 
         authz.remove_role("ted@example.com")
 
         core_api.patch_namespaced_config_map.assert_called_once_with(
-            name=_ROLES_CONFIGMAP_NAME,
+            name=_MUTABLE_DATA_CONFIGMAP_NAME,
             namespace=_NAMESPACE,
-            body={"data": {_USER_ROLES_KEY: json.dumps({"bob@example.com": "lecturer"})}},
+            body={"data": {MutableDataKey.USER_ROLES: json.dumps({"bob@example.com": "lecturer"})}},
         )
 
     def test_reads_the_roles_configmap(self, authz, core_api):
@@ -147,14 +164,14 @@ class TestRoles:
         authz.list_roles()
 
         core_api.read_namespaced_config_map.assert_called_once_with(
-            name=_ROLES_CONFIGMAP_NAME, namespace=_NAMESPACE
+            name=_MUTABLE_DATA_CONFIGMAP_NAME, namespace=_NAMESPACE
         )
 
 
 class TestRolesCaching:
     def test_reads_are_cached_within_ttl(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"ted@example.com": "admin"})
+            MutableDataKey.USER_ROLES: json.dumps({"ted@example.com": "admin"})
         }
 
         authz.list_roles()
@@ -164,13 +181,15 @@ class TestRolesCaching:
 
     def test_writes_invalidate_the_cache(self, authz, core_api):
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"ted@example.com": "admin"})
+            MutableDataKey.USER_ROLES: json.dumps({"ted@example.com": "admin"})
         }
         authz.list_roles()
 
         authz.set_role("bob@example.com", Role.LECTURER)
         core_api.read_namespaced_config_map.return_value.data = {
-            _USER_ROLES_KEY: json.dumps({"ted@example.com": "admin", "bob@example.com": "lecturer"})
+            MutableDataKey.USER_ROLES: json.dumps(
+                {"ted@example.com": "admin", "bob@example.com": "lecturer"}
+            )
         }
 
         assert authz.list_roles() == {

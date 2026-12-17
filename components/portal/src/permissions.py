@@ -49,6 +49,7 @@ class Action(StrEnum):
     OPERATE_ANY_CLUSTER = "operate_any_cluster"
     MANAGE_SETTINGS = "manage_settings"
     MANAGE_ROLES = "manage_roles"
+    EXPORT_PORTAL_DATA = "export_portal_data"
 
 
 # Every other action changes something, so it's never allowed for a suspended user or on a frozen

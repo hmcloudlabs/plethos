@@ -1,0 +1,15 @@
+{{- /*
+  What each role can do. Managed by Helm only: files/permission-rules.json merged with
+  .Values.portal.authz.permissionRules, rewritten on every upgrade. The portal can only read it.
+*/}}
+{{- $rules := .Files.Get "files/permission-rules.json" | fromJson }}
+{{- $rules = mergeOverwrite $rules (.Values.portal.authz.permissionRules | default dict) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: plethos-portal-authz-rules
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "plethos.labels" . | nindent 4 }}
+data:
+  permissionRules: {{ $rules | toJson | quote }}

@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, call, create_autospec
 
 import pytest
 
-from kube.settings_service import SettingsService
+from kube.settings_logic_service import SettingsLogicService
 from kube.vclusterclaim_model import ExpiryAnnotation
 from kube.vclusterclaim_repository import VClusterClaimRepository
 from kube.vclusterclaim_service import (
@@ -32,8 +32,8 @@ def admin_service(repo):
 
 
 @pytest.fixture
-def settings_service():
-    return MagicMock(spec=SettingsService)
+def settings_logic_service():
+    return MagicMock(spec=SettingsLogicService)
 
 
 def _assert_marked_as_renewed(repo, object_name: str) -> None:
@@ -249,28 +249,28 @@ class TestInviteMember:
 
 class TestAcceptInvite:
     def test_adds_the_invited_email_as_a_member(
-        self, service, repo, settings_service, authz_service, make_vcluster_claim
+        self, service, repo, settings_logic_service, authz_service, make_vcluster_claim
     ):
         repo.get.return_value = make_vcluster_claim(object_name="u123-test-cluster")
-        settings_service.max_team_size.return_value = 5
+        settings_logic_service.max_team_size.return_value = 5
 
         token = invite_tokens.generate(
             {"object_name": "u123-test-cluster", "email": "new@example.com"}
         )
 
-        service.accept_invite(token, settings_service, authz_service)
+        service.accept_invite(token, settings_logic_service, authz_service)
         repo.add_member.assert_called_once_with(
             "u123-test-cluster", [Member(email="new@example.com")], "new@example.com"
         )
 
     def test_returns_none_for_an_invalid_token(
-        self, service, repo, settings_service, authz_service
+        self, service, repo, settings_logic_service, authz_service
     ):
-        assert service.accept_invite("invalid-token", settings_service, authz_service) is None
+        assert service.accept_invite("invalid-token", settings_logic_service, authz_service) is None
         repo.get.assert_not_called()
 
     def test_returns_none_if_the_claim_no_longer_exists(
-        self, service, repo, settings_service, authz_service
+        self, service, repo, settings_logic_service, authz_service
     ):
         repo.get.return_value = None
 
@@ -278,10 +278,10 @@ class TestAcceptInvite:
             {"object_name": "u123-test-cluster", "email": "new@example.com"}
         )
 
-        assert service.accept_invite(token, settings_service, authz_service) is None
+        assert service.accept_invite(token, settings_logic_service, authz_service) is None
 
     def test_skips_if_already_a_member(
-        self, service, repo, settings_service, authz_service, make_vcluster_claim
+        self, service, repo, settings_logic_service, authz_service, make_vcluster_claim
     ):
         claim = make_vcluster_claim(members=[Member(email="new@example.com")])
         repo.get.return_value = claim
@@ -290,42 +290,42 @@ class TestAcceptInvite:
             {"object_name": "u123-test-cluster", "email": "new@example.com"}
         )
 
-        result = service.accept_invite(token, settings_service, authz_service)
+        result = service.accept_invite(token, settings_logic_service, authz_service)
         assert result == claim
         repo.add_member.assert_not_called()
 
     def test_rejects_when_the_team_quota_is_reached(
-        self, service, repo, settings_service, authz_service, make_vcluster_claim
+        self, service, repo, settings_logic_service, authz_service, make_vcluster_claim
     ):
         repo.get.return_value = make_vcluster_claim(members=[Member(email="existing@example.com")])
         token = invite_tokens.generate(
             {"object_name": "u123-test-cluster", "email": "new@example.com"}
         )
 
-        settings_service.max_team_size.return_value = 1
+        settings_logic_service.max_team_size.return_value = 1
 
-        result = service.accept_invite(token, settings_service, authz_service)
+        result = service.accept_invite(token, settings_logic_service, authz_service)
 
         assert result is None
         repo.add_member.assert_not_called()
 
     def test_refuses_an_email_that_may_not_join(
-        self, service, repo, settings_service, authz_service, roles, make_vcluster_claim
+        self, service, repo, settings_logic_service, authz_service, roles, make_vcluster_claim
     ):
         roles["suspended@example.com"] = Role.SUSPENDED
         repo.get.return_value = make_vcluster_claim(object_name="u123-test-cluster")
-        settings_service.max_team_size.return_value = 5
+        settings_logic_service.max_team_size.return_value = 5
         token = invite_tokens.generate(
             {"object_name": "u123-test-cluster", "email": "suspended@example.com"}
         )
 
         with pytest.raises(ActionNotAllowedError):
-            service.accept_invite(token, settings_service, authz_service)
+            service.accept_invite(token, settings_logic_service, authz_service)
 
         repo.add_member.assert_not_called()
 
     def test_refuses_a_suspended_member_before_saying_they_are_already_in(
-        self, service, repo, settings_service, authz_service, roles, make_vcluster_claim
+        self, service, repo, settings_logic_service, authz_service, roles, make_vcluster_claim
     ):
         roles["suspended@example.com"] = Role.SUSPENDED
         repo.get.return_value = make_vcluster_claim(members=[Member(email="suspended@example.com")])
@@ -334,7 +334,7 @@ class TestAcceptInvite:
         )
 
         with pytest.raises(ActionNotAllowedError):
-            service.accept_invite(token, settings_service, authz_service)
+            service.accept_invite(token, settings_logic_service, authz_service)
 
 
 class TestRemoveMember:

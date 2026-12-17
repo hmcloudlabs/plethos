@@ -21,6 +21,12 @@ An override sets the limit for one person. It wins over the default and over the
 remove it with the trash icon to fall back to them.
 {%- endmacro %}
 
+{# How a downloaded backup of the settings and roles is restored. #}
+{% macro export_help() -%}
+Contains the limits, overrides and every role assignment. Restore it with
+<code>kubectl apply -n &lt;namespace&gt; -f plethos-portal-mutable-data.yaml</code>.
+{%- endmacro %}
+
 {# Body of the "Remove owner" confirmation. #}
 {% macro remove_owner_confirm(email, clusters) -%}
 Remove '{{ email }}'? All {{ clusters }} of their cluster(s) will be permanently deleted. This does not

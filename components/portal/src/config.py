@@ -47,10 +47,18 @@ class Config:
     portal_url: str = os.getenv("PORTAL_URL", "http://localhost:8000")
 
     expiry_period_days: float = float(os.getenv("EXPIRY_PERIOD_DAYS", "90"))
-
     lecturer_expiry_period_days: float = float(os.getenv("LECTURER_EXPIRY_PERIOD_DAYS", "180"))
     grace_period_days: float = float(os.getenv("GRACE_PERIOD_DAYS", "60"))
     warning_lead_days: float = float(os.getenv("WARNING_LEAD_DAYS", "7"))
+
+    # Only used when the portal creates its mutable data ConfigMap
+    initial_admin_emails: tuple[str, ...] = tuple(
+        e.strip().lower() for e in os.getenv("INITIAL_ADMIN_EMAILS", "").split(",") if e.strip()
+    )
+    initial_max_vclusters_per_user: int = int(os.getenv("INITIAL_MAX_VCLUSTERS_PER_USER", "5"))
+    # Empty gives lecturers the per-user limit
+    initial_max_vclusters_lecturer: str = os.getenv("INITIAL_MAX_VCLUSTERS_LECTURER", "10")
+    initial_max_team_size: int = int(os.getenv("INITIAL_MAX_TEAM_SIZE", "5"))
 
     token_max_age_seconds: int = int(os.getenv("TOKEN_MAX_AGE_SECONDS", str(7 * 24 * 60 * 60)))
 

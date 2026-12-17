@@ -25,15 +25,45 @@ rules:
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["get", "create"]
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    resourceNames: ["plethos-portal-settings", "plethos-portal-authz-roles"]
-    verbs: ["get", "update", "patch"]
   # The permission rules are managed by Helm only; the portal reads them but can't change them.
   - apiGroups: [""]
     resources: ["configmaps"]
     resourceNames: ["plethos-portal-authz-rules"]
     verbs: ["get"]
+---
+# The portal creates the ConfigMap with the data admins change in the portal. `create` can't be
+# limited to a name, so it's only given in the release namespace
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "plethos.portal.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "plethos.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["plethos-portal-mutable-data"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "plethos.portal.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "plethos.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "plethos.portal.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "plethos.portal.fullname" . }}
+    namespace: {{ .Release.Namespace }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

@@ -5,13 +5,27 @@ All notable changes to the `plethos` Helm chart, controller and portal are docum
 ## [Unreleased]
 
 ### Added
-- Roles (`suspended`, `default`, `lecturer`, `admin`) stored in the `plethos-portal-authz-roles`
-  ConfigMap and managed in the admin UI; permission rules in `plethos-portal-authz-rules`.
+- Roles (`suspended`, `default`, `lecturer`, `admin`) managed in the admin UI; permission rules in
+  `plethos-portal-authz-rules`.
 - How-tos at `/how-tos`.
+- Download of the settings and roles in the admin panel's Settings tab, restored with `kubectl apply`.
 
 ### Changed
-- `adminEmails` in `plethos-portal-settings` is replaced by roles. On the upgrade, the emails in
-  `adminEmails` become admins in `plethos-portal-authz-roles`.
+- Everything admins change in the portal (roles, limits, overrides) is stored in the
+  `plethos-portal-mutable-data` ConfigMap, which the portal creates and Helm doesn't manage. The chart
+  no longer renders `plethos-portal-settings` or `plethos-portal-authz-roles` and no longer uses
+  `lookup`.
+- `portal.settings.*` and `portal.authz.userRoles` are replaced by `initialAdminEmails`,
+  `initialMaxVclustersPerUser`, `initialMaxVclustersLecturer` and `initialMaxTeamSize`, only used
+  while a key is missing from `plethos-portal-mutable-data`.
+- `adminEmails` is replaced by roles; the first admins come from `initialAdminEmails`.
+
+### Upgrading
+- On the first start the data of `plethos-portal-settings` and
+  `plethos-portal-authz-roles` should be merged into `plethos-portal-mutable-data`; the emails in `adminEmails` become admins. Helm would delete both ConfigMaps during the upgrade, so
+  annotate the ones that exist first:
+  `kubectl annotate configmap <name> -n <namespace> helm.sh/resource-policy=keep`. Delete them once
+  `plethos-portal-mutable-data` has the data.
 
 ## [0.1.0] - 10.10.2026
 

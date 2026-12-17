@@ -81,23 +81,23 @@
 
 {# Popovers of the info buttons inside the polled lists live out here, so the 5s poll doesn't affect them. #}
 
-{% call info_popover("status-help", "What the statuses mean", "/guides#cluster-status") %}
+{% call info_popover("status-help", "What the statuses mean", "/explanations#cluster-status") %}
   {{ texts.status_list() }}
   <p class="mb-0">{{ texts.status_hover_hint() }}</p>
 {% endcall %}
 
 {% if perms.role_allows(Action.CREATE_CLUSTER) %}
-{% call info_popover("actions-help", "What the actions do", "/guides#managing-your-cluster", wide=True) %}
+{% call info_popover("actions-help", "What the actions do", "/explanations#managing-your-cluster", wide=True) %}
   {{ texts.actions_list() }}
   <p class="mb-0">{{ texts.actions_hint() }}</p>
 {% endcall %}
 {% endif %}
-{% call info_popover("expiry-help", "Expiry and Keep alive", "/guides#cluster-expiration") %}
+{% call info_popover("expiry-help", "Expiry and Keep alive", "/explanations#cluster-expiration") %}
   {{ texts.expiry_help() }}
 {% endcall %}
 
 {% if shared_grouped %}
-{% call info_popover("attention-help", "Needs attention", "/guides#cluster-expiration") %}
+{% call info_popover("attention-help", "Needs attention", "/explanations#cluster-expiration") %}
   {{ texts.needs_attention_help() }}
 {% endcall %}
 {% endif %}

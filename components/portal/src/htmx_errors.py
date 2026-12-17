@@ -1,7 +1,8 @@
 """
 htmx drops 4xx/5xx responses without swapping anything, so a failed click would look like nothing
-happened. For htmx requests the error handlers answer with an out-of-band error toast and leave the page as it was. `base.html` lets htmx swap these
-responses and shows a generic toast for any other failed request.
+happened. For htmx requests the error handlers answer with an out-of-band error toast and leave
+the page as it was. `base.html` lets htmx swap these responses and shows a generic toast for any
+other failed request.
 """
 
 from starlette.requests import Request

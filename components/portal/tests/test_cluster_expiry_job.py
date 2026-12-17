@@ -5,7 +5,7 @@ import pytest
 
 from cluster_expiry_job import _check_vcluster_claim, check_inactive_clusters
 from config import config
-from kube.settings_service import SettingsService
+from kube.settings_logic_service import SettingsLogicService
 from kube.vclusterclaim_model import ExpiryAnnotation
 from kube.vclusterclaim_repository import VClusterClaimRepository
 from mailer import EmailDeliveryError
@@ -16,7 +16,7 @@ GRACE = config.grace_period_days
 LEAD = config.warning_lead_days
 
 # Settings for a regular user, the job resolves each claim owner's expiry period through this.
-SETTINGS = create_autospec(SettingsService, instance=True)
+SETTINGS = create_autospec(SettingsLogicService, instance=True)
 SETTINGS.expiry_period_days.return_value = EXPIRY
 
 # A comfortable margin past a threshold, so ">=" comparisons never flake on timing jitter.
@@ -239,7 +239,7 @@ class TestLecturerExpiryPeriod:
 
     @pytest.fixture
     def lecturer_settings(self):
-        settings = create_autospec(SettingsService, instance=True)
+        settings = create_autospec(SettingsLogicService, instance=True)
         settings.expiry_period_days.return_value = EXPIRY * 2
         return settings
 

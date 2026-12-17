@@ -95,12 +95,12 @@
 
 {# Popovers of the info buttons in the cluster list and the settings panel. #}
 
-{% call info_popover("admin-status-help", "What the statuses mean", "/guides#cluster-status") %}
+{% call info_popover("admin-status-help", "What the statuses mean", "/explanations#cluster-status") %}
   {{ cluster_texts.status_list() }}
   <p class="mb-0">{{ cluster_texts.status_hover_hint() }}</p>
 {% endcall %}
 
-{% call info_popover("admin-actions-help", "What the actions do", "/guides#managing-your-cluster", wide=True) %}
+{% call info_popover("admin-actions-help", "What the actions do", "/explanations#managing-your-cluster", wide=True) %}
   {{ admin_texts.admin_actions_list() }}
   <p class="mb-0">{{ admin_texts.admin_actions_hint() }}</p>
 {% endcall %}
@@ -109,7 +109,7 @@
   {{ admin_texts.overrides_help() }}
 {% endcall %}
 
-{% call info_popover("roles-help", "What the roles may do", "/guides#roles-and-permissions", wide=True) %}
+{% call info_popover("roles-help", "What the roles may do", "/explanations#roles-and-permissions", wide=True) %}
   {{ role_texts.role_table() }}
   <p class="mb-0">{{ role_texts.role_admin_note() }}</p>
 {% endcall %}

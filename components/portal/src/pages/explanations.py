@@ -8,13 +8,13 @@ from templating import templates
 router = APIRouter()
 
 
-@router.get("/guides", response_class=HTMLResponse)
+@router.get("/explanations", response_class=HTMLResponse)
 def show_docs(request: Request) -> HTMLResponse:
-    rendered = templates.get_template("guides.md").render()
+    rendered = templates.get_template("explanations.md").render()
     body = markdown.markdown(rendered, extensions=["fenced_code", "tables", "toc"])
 
     return templates.TemplateResponse(
         request,
         "docs.html",
-        {"title": "Guides", "user": get_session_user(request), "body": body},
+        {"title": "Explanations", "user": get_session_user(request), "body": body},
     )

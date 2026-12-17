@@ -4,7 +4,7 @@ from typing import cast
 
 from config import config
 from kube.client import load_kube_config
-from kube.settings_service import SettingsService
+from kube.settings_logic_service import SettingsLogicService
 from kube.vclusterclaim_model import ExpiryAnnotation, VClusterClaim
 from kube.vclusterclaim_repository import VClusterClaimRepository
 from logging_setup import setup_logging
@@ -17,11 +17,11 @@ logger = logging.getLogger(__name__)
 
 
 def check_inactive_clusters(
-    repo: VClusterClaimRepository, settings_service: SettingsService
+    repo: VClusterClaimRepository, settings_logic_service: SettingsLogicService
 ) -> None:
     for claim in repo.list_all():
         try:
-            _check_vcluster_claim(repo, claim, settings_service)
+            _check_vcluster_claim(repo, claim, settings_logic_service)
         except EmailDeliveryError as e:
             logger.warning(
                 f"Failed to send warning email for cluster '{claim.object_name}'. Error:\n{e}"
@@ -33,7 +33,9 @@ def check_inactive_clusters(
 
 
 def _check_vcluster_claim(
-    repo: VClusterClaimRepository, claim: VClusterClaim, settings_service: SettingsService
+    repo: VClusterClaimRepository,
+    claim: VClusterClaim,
+    settings_logic_service: SettingsLogicService,
 ) -> None:
     renewed_at = claim.renewed_at or datetime.strptime(
         cast(str, claim.creation_timestamp), "%Y-%m-%dT%H:%M:%SZ"
@@ -44,7 +46,7 @@ def _check_vcluster_claim(
 
     # Depends on the owner's current role, so a demoted lecturer's clusters fall back to the regular
     # period but still get both warnings before they're deleted
-    sleep_at = timedelta(days=settings_service.expiry_period_days(claim.spec.owner_email))
+    sleep_at = timedelta(days=settings_logic_service.expiry_period_days(claim.spec.owner_email))
     delete_at = sleep_at + timedelta(days=config.grace_period_days)
 
     has_sleep_warning = ExpiryAnnotation.SLEEP_WARNING in claim.annotations
@@ -138,7 +140,7 @@ def _send_warning_email(claim: VClusterClaim, *, subject: str, body_intro: str) 
 def main() -> None:
     setup_logging()
     load_kube_config()
-    check_inactive_clusters(VClusterClaimRepository(), SettingsService())
+    check_inactive_clusters(VClusterClaimRepository(), SettingsLogicService())
 
 
 if __name__ == "__main__":

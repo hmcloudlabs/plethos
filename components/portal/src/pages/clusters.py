@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from auth import User, get_permissions, require, require_user
 from config import config
 from kube.authz_service import AuthzService, get_authz_service
-from kube.settings_service import SettingsService, get_settings_service
+from kube.settings_logic_service import SettingsLogicService, get_settings_logic_service
 from kube.vclusterclaim_model import ExpiryAnnotation, VClusterClaim
 from kube.vclusterclaim_repository import VClusterClaimAlreadyExistsError, VolumeExportError
 from kube.vclusterclaim_service import ActionNotAllowedError, VClusterClaimUserService
@@ -60,11 +60,14 @@ def _validate_new_cluster(name: str) -> str | None:
 
 
 def _check_quota(
-    vcc_service: VClusterClaimUserService, settings_service: SettingsService, sub: str, email: str
+    vcc_service: VClusterClaimUserService,
+    settings_logic_service: SettingsLogicService,
+    sub: str,
+    email: str,
 ) -> str | None:
     """Return a user-facing error if the owner is already at their cluster quota, else None."""
 
-    max_clusters = settings_service.max_clusters_per_user(email)
+    max_clusters = settings_logic_service.max_clusters_per_user(email)
     if len(vcc_service.list_for_owner(sub)) >= max_clusters:
         return f"You've reached the maximum of {max_clusters} cluster(s) per user."
 
@@ -72,7 +75,7 @@ def _check_quota(
 
 
 def _check_team_quota(
-    claim: VClusterClaim, settings_service: SettingsService, member_email: str
+    claim: VClusterClaim, settings_logic_service: SettingsLogicService, member_email: str
 ) -> str | None:
     """Return a user-facing error if adding `member_email` would exceed the team-size quota, else None."""
 
@@ -80,7 +83,7 @@ def _check_team_quota(
     if any(member.email == member_email for member in claim.spec.members):
         return None
 
-    max_team_size = settings_service.max_team_size(claim.spec.owner_email)
+    max_team_size = settings_logic_service.max_team_size(claim.spec.owner_email)
     if len(claim.spec.members) >= max_team_size:
         return f"This cluster already has the maximum of {max_team_size} shared member(s)."
 
@@ -88,13 +91,13 @@ def _check_team_quota(
 
 
 def _pending_renewal(
-    claims: list[VClusterClaim], settings_service: SettingsService | None = None
+    claims: list[VClusterClaim], settings_logic_service: SettingsLogicService | None = None
 ) -> dict[str, dict]:
     """
     VClusterClaims the expiry job has flagged as needing renewal, mapped to their deletion date and whether they've already expired.
     """
 
-    settings_service = settings_service or SettingsService()
+    settings_logic_service = settings_logic_service or SettingsLogicService()
     result = {}
     for c in claims:
         has_expired = ExpiryAnnotation.EXPIRED in c.annotations
@@ -104,7 +107,7 @@ def _pending_renewal(
             or ExpiryAnnotation.DELETION_WARNING in c.annotations
         ):
             continue
-        expires_at = c.expires_at(settings_service.expiry_period_days(c.spec.owner_email))
+        expires_at = c.expires_at(settings_logic_service.expiry_period_days(c.spec.owner_email))
         result[c.object_name] = {
             "date": (expires_at + timedelta(days=config.grace_period_days)).strftime("%Y-%m-%d"),
             "expired": has_expired,
@@ -190,7 +193,7 @@ def _render_clusters(
     user: User,
     perms: Permissions,
     vcc_service: VClusterClaimUserService,
-    settings_service: SettingsService,
+    settings_logic_service: SettingsLogicService,
     *,
     flash: tuple[str, FlashLevel] | None = None,
     form_name: str = "",
@@ -201,7 +204,7 @@ def _render_clusters(
     shared = vcc_service.list_shared_with(user.email)
     pending_shared = _pending_renewal(shared)
     # Shown in the "New cluster" card, so users don't only learn about the limit from an error
-    cluster_quota = settings_service.max_clusters_per_user(user.email)
+    cluster_quota = settings_logic_service.max_clusters_per_user(user.email)
     return templates.TemplateResponse(
         request,
         "clusters.html",
@@ -217,7 +220,7 @@ def _render_clusters(
             "form_name": form_name,
             "cluster_quota": cluster_quota,
             "clusters_left": max(0, cluster_quota - len(owned)),
-            "expiry_days": settings_service.expiry_period_days(user.email),
+            "expiry_days": settings_logic_service.expiry_period_days(user.email),
         },
         status_code=status_code,
     )
@@ -334,7 +337,7 @@ def _render_member_panel(
     user: User,
     claim: VClusterClaim,
     authz_service: AuthzService,
-    settings_service: SettingsService,
+    settings_logic_service: SettingsLogicService,
     *,
     error: str | None = None,
     message: str | None = None,
@@ -342,7 +345,7 @@ def _render_member_panel(
     """The manage-members modal body."""
 
     # Shown below the invite forms, so users don't only learn about the limit from an error
-    team_quota = settings_service.max_team_size(claim.spec.owner_email)
+    team_quota = settings_logic_service.max_team_size(claim.spec.owner_email)
     lecturers, any_other_lecturer = _invitable_lecturers(claim, authz_service)
     return templates.TemplateResponse(
         request,
@@ -370,7 +373,7 @@ def clusters(
     user: User = Depends(require_user),
     perms: Permissions = Depends(get_permissions),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> HTMLResponse:
     flash = pop_flash(request)
     form_name = request.session.pop("flash_form_name", "")
@@ -379,7 +382,7 @@ def clusters(
         user,
         perms,
         vcc_service,
-        settings_service,
+        settings_logic_service,
         flash=flash,
         form_name=form_name,
         attention=attention,
@@ -540,10 +543,10 @@ def cluster_members(
     perms: Permissions = Depends(get_permissions),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
     authz_service: AuthzService = Depends(get_authz_service),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> HTMLResponse:
     claim = _claim_or_404(vcc_service, object_name, perms, Action.VIEW_MEMBERS)
-    return _render_member_panel(request, user, claim, authz_service, settings_service)
+    return _render_member_panel(request, user, claim, authz_service, settings_logic_service)
 
 
 @router.post("/clusters/{object_name}/members", response_class=HTMLResponse)
@@ -554,7 +557,7 @@ def invite_cluster_member(
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.MANAGE_MEMBERS)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
     authz_service: AuthzService = Depends(get_authz_service),
 ) -> HTMLResponse:
     claim = _claim_or_404(vcc_service, object_name, perms, Action.MANAGE_MEMBERS)
@@ -567,7 +570,7 @@ def invite_cluster_member(
         error = "You can't add yourself."
 
     if error is None:
-        error = _check_team_quota(claim, settings_service, email)
+        error = _check_team_quota(claim, settings_logic_service, email)
 
     message: str | None = None
     if error is None:
@@ -613,7 +616,7 @@ def invite_cluster_member(
                 message = f"Invite sent to {email}."
 
     return _render_member_panel(
-        request, user, claim, authz_service, settings_service, error=error, message=message
+        request, user, claim, authz_service, settings_logic_service, error=error, message=message
     )
 
 
@@ -622,13 +625,13 @@ def accept_invite(
     request: Request,
     token: str,
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
     authz_service: AuthzService = Depends(get_authz_service),
 ) -> RedirectResponse:
     """Grants the invited email access. Doesn't require login - the signed token is the proof."""
 
     try:
-        claim = vcc_service.accept_invite(token, settings_service, authz_service)
+        claim = vcc_service.accept_invite(token, settings_logic_service, authz_service)
     except ActionNotAllowedError as e:
         if e.reason == Reason.RULES_UNAVAILABLE:
             message = "This invite couldn't be accepted right now. Please try again later."
@@ -658,14 +661,14 @@ def remove_cluster_member(
     perms: Permissions = Depends(require(Action.MANAGE_MEMBERS)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
     authz_service: AuthzService = Depends(get_authz_service),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> HTMLResponse:
     claim = vcc_service.remove_member(object_name, perms, email.strip().lower())
 
     if claim is None:
         raise HTTPException(status_code=404, detail="Cluster not found.")
 
-    return _render_member_panel(request, user, claim, authz_service, settings_service)
+    return _render_member_panel(request, user, claim, authz_service, settings_logic_service)
 
 
 @router.post("/clusters")
@@ -675,13 +678,13 @@ def create_cluster(
     user: User = Depends(require_user),
     perms: Permissions = Depends(require(Action.CREATE_CLUSTER)),
     vcc_service: VClusterClaimUserService = Depends(get_vcc_user_service),
-    settings_service: SettingsService = Depends(get_settings_service),
+    settings_logic_service: SettingsLogicService = Depends(get_settings_logic_service),
 ) -> Response:
     name = name.strip()
 
     error = _validate_new_cluster(name)
     if error is None:
-        error = _check_quota(vcc_service, settings_service, user.sub, user.email)
+        error = _check_quota(vcc_service, settings_logic_service, user.sub, user.email)
 
     if error is None:
         try:

@@ -4,11 +4,17 @@ from markupsafe import escape
 
 from auth import User, require_user
 from conftest import make_test_client
-from kube.settings_service import SettingsService
+from kube.mutable_data_service import MutableDataService
+from kube.settings_logic_service import SettingsLogicService
 from kube.vclusterclaim_repository import VolumeExportError
 from kube.vclusterclaim_service import VClusterClaimAdminService
 from main import app
-from pages.admin import get_authz_service, get_settings_service, get_vcc_admin_service
+from pages.admin import (
+    get_authz_service,
+    get_mutable_data_service,
+    get_settings_logic_service,
+    get_vcc_admin_service,
+)
 from roles import Role
 from shared.vclusterclaim import Phase, State, VClusterClaimStatus
 from utils import KUBECONFIG_NOT_READY_MESSAGE, NO_VOLUME_DATA_MESSAGE
@@ -32,8 +38,8 @@ def vcc_service():
 
 
 @pytest.fixture
-def settings_service():
-    service = create_autospec(SettingsService, instance=True)
+def settings_logic_service():
+    service = create_autospec(SettingsLogicService, instance=True)
     service.max_clusters_per_user.return_value = 5
     service.max_clusters_lecturer.return_value = 10
     service.max_team_size.return_value = 3
@@ -43,10 +49,18 @@ def settings_service():
 
 
 @pytest.fixture
-def client(user, vcc_service, settings_service, authz_service):
+def mutable_data_service():
+    service = create_autospec(MutableDataService, instance=True)
+    service.export.return_value = "kind: ConfigMap\n"
+    return service
+
+
+@pytest.fixture
+def client(user, vcc_service, settings_logic_service, authz_service, mutable_data_service):
     app.dependency_overrides[require_user] = lambda: user
+    app.dependency_overrides[get_mutable_data_service] = lambda: mutable_data_service
     app.dependency_overrides[get_vcc_admin_service] = lambda: vcc_service
-    app.dependency_overrides[get_settings_service] = lambda: settings_service
+    app.dependency_overrides[get_settings_logic_service] = lambda: settings_logic_service
     app.dependency_overrides[get_authz_service] = lambda: authz_service
     yield make_test_client("/admin")
     app.dependency_overrides.clear()
@@ -353,45 +367,62 @@ class TestAdminOwnersActions:
 
 
 class TestAdminSettings:
-    def test_rejects_a_max_clusters_value_below_one(self, client, settings_service):
+    def test_rejects_a_max_clusters_value_below_one(self, client, settings_logic_service):
         res = client.post("/admin/settings/max-clusters", data={"max_clusters_per_user": "0"})
 
         assert "must be at least 1" in res.text
-        settings_service.set_max_clusters_per_user.assert_not_called()
+        settings_logic_service.set_max_clusters_per_user.assert_not_called()
 
-    def test_sets_the_max_clusters_value(self, client, settings_service):
+    def test_sets_the_max_clusters_value(self, client, settings_logic_service):
         res = client.post("/admin/settings/max-clusters", data={"max_clusters_per_user": "10"})
 
-        settings_service.set_max_clusters_per_user.assert_called_once_with(10)
+        settings_logic_service.set_max_clusters_per_user.assert_called_once_with(10)
         assert "set to 10" in res.text
 
-    def test_rejects_a_max_clusters_lecturer_value_below_one(self, client, settings_service):
+    def test_rejects_a_max_clusters_lecturer_value_below_one(self, client, settings_logic_service):
         res = client.post(
             "/admin/settings/max-clusters-lecturer", data={"max_clusters_lecturer": "0"}
         )
 
         assert "must be at least 1" in res.text
-        settings_service.set_max_clusters_lecturer.assert_not_called()
+        settings_logic_service.set_max_clusters_lecturer.assert_not_called()
 
-    def test_sets_the_max_clusters_lecturer_value(self, client, settings_service):
+    def test_sets_the_max_clusters_lecturer_value(self, client, settings_logic_service):
         res = client.post(
             "/admin/settings/max-clusters-lecturer", data={"max_clusters_lecturer": "12"}
         )
 
-        settings_service.set_max_clusters_lecturer.assert_called_once_with(12)
+        settings_logic_service.set_max_clusters_lecturer.assert_called_once_with(12)
         assert "per lecturer set to 12" in res.text
 
-    def test_rejects_a_max_team_size_value_below_one(self, client, settings_service):
+    def test_rejects_a_max_team_size_value_below_one(self, client, settings_logic_service):
         res = client.post("/admin/settings/max-team-size", data={"max_team_size": "0"})
 
         assert "must be at least 1" in res.text
-        settings_service.set_max_team_size.assert_not_called()
+        settings_logic_service.set_max_team_size.assert_not_called()
 
-    def test_sets_the_max_team_size_value(self, client, settings_service):
+    def test_sets_the_max_team_size_value(self, client, settings_logic_service):
         res = client.post("/admin/settings/max-team-size", data={"max_team_size": "8"})
 
-        settings_service.set_max_team_size.assert_called_once_with(8)
+        settings_logic_service.set_max_team_size.assert_called_once_with(8)
         assert "set to 8" in res.text
+
+
+class TestAdminExportPortalData:
+    def test_returns_the_data_as_a_download(self, client):
+        res = client.get("/admin/settings/export")
+
+        assert res.status_code == 200
+        assert res.text == "kind: ConfigMap\n"
+        assert "plethos-portal-mutable-data.yaml" in res.headers["content-disposition"]
+
+    def test_is_refused_for_non_admins(self, client, mutable_data_service, roles):
+        roles["admin@example.com"] = Role.LECTURER
+
+        res = client.get("/admin/settings/export", follow_redirects=False)
+
+        assert res.status_code == 403
+        mutable_data_service.export.assert_not_called()
 
 
 class TestAdminMaxClustersOverrides:
@@ -400,73 +431,81 @@ class TestAdminMaxClustersOverrides:
 
         assert 'aria-label="Add override"' in res.text
 
-    def test_rejects_an_invalid_email(self, client, settings_service):
+    def test_rejects_an_invalid_email(self, client, settings_logic_service):
         res = client.post(
             "/admin/settings/max-clusters/override",
             data={"email": "not-an-email", "max_clusters": "5"},
         )
 
         assert "Enter a valid email address" in res.text
-        settings_service.set_max_clusters_override.assert_not_called()
+        settings_logic_service.set_max_clusters_override.assert_not_called()
 
-    def test_rejects_a_value_below_one(self, client, settings_service):
+    def test_rejects_a_value_below_one(self, client, settings_logic_service):
         res = client.post(
             "/admin/settings/max-clusters/override",
             data={"email": "bob@example.com", "max_clusters": "0"},
         )
 
         assert "must be at least 1" in res.text
-        settings_service.set_max_clusters_override.assert_not_called()
+        settings_logic_service.set_max_clusters_override.assert_not_called()
 
-    def test_adds_the_override(self, client, settings_service):
+    def test_adds_the_override(self, client, settings_logic_service):
         client.post(
             "/admin/settings/max-clusters/override",
             data={"email": "Bob@Example.com", "max_clusters": "7"},
         )
 
-        settings_service.set_max_clusters_override.assert_called_once_with("bob@example.com", 7)
+        settings_logic_service.set_max_clusters_override.assert_called_once_with(
+            "bob@example.com", 7
+        )
 
-    def test_removes_the_override(self, client, settings_service):
+    def test_removes_the_override(self, client, settings_logic_service):
         client.post(
             "/admin/settings/max-clusters/override/remove", data={"email": "Bob@Example.com"}
         )
 
-        settings_service.set_max_clusters_override.assert_called_once_with("bob@example.com", None)
+        settings_logic_service.set_max_clusters_override.assert_called_once_with(
+            "bob@example.com", None
+        )
 
 
 class TestAdminMaxTeamSizeOverrides:
-    def test_rejects_an_invalid_email(self, client, settings_service):
+    def test_rejects_an_invalid_email(self, client, settings_logic_service):
         res = client.post(
             "/admin/settings/max-team-size/override",
             data={"email": "not-an-email", "max_team_size": "5"},
         )
 
         assert "Enter a valid email address" in res.text
-        settings_service.set_max_team_size_override.assert_not_called()
+        settings_logic_service.set_max_team_size_override.assert_not_called()
 
-    def test_rejects_a_value_below_one(self, client, settings_service):
+    def test_rejects_a_value_below_one(self, client, settings_logic_service):
         res = client.post(
             "/admin/settings/max-team-size/override",
             data={"email": "bob@example.com", "max_team_size": "0"},
         )
 
         assert "must be at least 1" in res.text
-        settings_service.set_max_team_size_override.assert_not_called()
+        settings_logic_service.set_max_team_size_override.assert_not_called()
 
-    def test_adds_the_override(self, client, settings_service):
+    def test_adds_the_override(self, client, settings_logic_service):
         client.post(
             "/admin/settings/max-team-size/override",
             data={"email": "Bob@Example.com", "max_team_size": "7"},
         )
 
-        settings_service.set_max_team_size_override.assert_called_once_with("bob@example.com", 7)
+        settings_logic_service.set_max_team_size_override.assert_called_once_with(
+            "bob@example.com", 7
+        )
 
-    def test_removes_the_override(self, client, settings_service):
+    def test_removes_the_override(self, client, settings_logic_service):
         client.post(
             "/admin/settings/max-team-size/override/remove", data={"email": "Bob@Example.com"}
         )
 
-        settings_service.set_max_team_size_override.assert_called_once_with("bob@example.com", None)
+        settings_logic_service.set_max_team_size_override.assert_called_once_with(
+            "bob@example.com", None
+        )
 
 
 class TestAdminManageRoles:
@@ -624,7 +663,7 @@ class TestRolesExplainThemselves:
         assert "so only admins can wake them" in popover
         assert "not in the HM account" in popover
         assert res.text.index('id="roles-help"') > res.text.index('id="admin-pane-settings"')
-        assert 'href="/guides#roles-and-permissions"' in popover
+        assert 'href="/explanations#roles-and-permissions"' in popover
 
     def test_the_re_rendered_settings_panel_keeps_the_button_but_not_the_popover(self, client):
         res = client.post(
@@ -736,14 +775,14 @@ class TestAdminClusterListExplainsItself:
         popover = res.text[res.text.index('id="admin-actions-help"') :]
         assert "logged with your name and the owner" in popover
         assert "including locked ones of suspended owners" in popover
-        assert 'href="/guides#managing-your-cluster"' in popover
+        assert 'href="/explanations#managing-your-cluster"' in popover
 
     def test_the_status_popover_reuses_the_status_list(self, client):
         res = client.get("/admin")
 
         popover = res.text[res.text.index('id="admin-status-help"') :]
         assert '<dl class="status-list">' in popover
-        assert 'href="/guides#cluster-status"' in popover
+        assert 'href="/explanations#cluster-status"' in popover
 
     def test_small_screens_get_labelled_buttons_above_the_list(self, client):
         res = client.get("/admin")

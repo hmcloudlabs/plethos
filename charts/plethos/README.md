@@ -59,10 +59,13 @@ helm upgrade plethos oci://codeberg.org/hmcloudlabs/plethos --version <version> 
   -n plethos-system -f values.yaml
 ```
 
-User roles are stored in the `plethos-portal-authz-roles` ConfigMap. The chart sets them from
-`portal.authz.userRoles` on the first install only and keeps the live roles on upgrades. The permission
-rules in `plethos-portal-authz-rules` are rewritten from `files/permission-rules.json` and
-`portal.authz.permissionRules` on every upgrade.
+Roles, cluster limits and their overrides are stored in the `plethos-portal-mutable-data` ConfigMap.
+Helm doesn't manage it, so upgrades and `helm uninstall` leave it alone. The portal creates it from the
+`initial*` values at the top of `values.yaml` and fills in keys missing from it. Changing those values
+later has no effect on existing data. Admins back it up with the download button in the admin panel's
+Settings tab and restore it with `kubectl apply -n <namespace> -f plethos-portal-mutable-data.yaml`.
+The permission rules in `plethos-portal-authz-rules` are rewritten from `files/permission-rules.json`
+and `portal.authz.permissionRules` on every upgrade.
 
 Note: the CRD in `crds/vclusterclaim.yaml` is installed on first `helm install`
 but **not** updated by `helm upgrade` (that's a Helm limitation for the `crds/` directory). If it changes, re-apply it manually before upgrading:

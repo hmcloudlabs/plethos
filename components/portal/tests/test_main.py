@@ -15,10 +15,10 @@ from htmx_errors import (
     SESSION_EXPIRED_MESSAGE,
 )
 from kube.authz_service import AuthzService
-from kube.settings_service import SettingsService
+from kube.settings_logic_service import SettingsLogicService
 from kube.vclusterclaim_service import VClusterClaimUserService
 from main import app
-from pages.clusters import get_settings_service, get_vcc_user_service
+from pages.clusters import get_settings_logic_service, get_vcc_user_service
 from roles import Role
 
 
@@ -89,8 +89,8 @@ class TestHtmxErrorToasts:
         vcc_service = create_autospec(VClusterClaimUserService, instance=True)
         vcc_service.remove_member.return_value = None
         app.dependency_overrides[get_vcc_user_service] = lambda: vcc_service
-        app.dependency_overrides[get_settings_service] = lambda: create_autospec(
-            SettingsService, instance=True
+        app.dependency_overrides[get_settings_logic_service] = lambda: create_autospec(
+            SettingsLogicService, instance=True
         )
         client = make_test_client("/healthz")
 

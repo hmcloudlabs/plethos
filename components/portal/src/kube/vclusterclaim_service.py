@@ -2,7 +2,7 @@ import logging
 from datetime import UTC, datetime
 
 from kube.authz_service import AuthzService
-from kube.settings_service import SettingsService
+from kube.settings_logic_service import SettingsLogicService
 from kube.vclusterclaim_model import ExpiryAnnotation, VClusterClaim
 from kube.vclusterclaim_repository import VClusterClaimRepository
 from permissions import Action, Permissions, Reason
@@ -147,7 +147,7 @@ class VClusterClaimUserService:
         return claim, invite_tokens.generate({"object_name": object_name, "email": member_email})
 
     def accept_invite(
-        self, token: str, settings_service: SettingsService, authz_service: AuthzService
+        self, token: str, settings_logic_service: SettingsLogicService, authz_service: AuthzService
     ) -> VClusterClaim | None:
         """
         Grants access to a cluster from a signed invite token.
@@ -171,7 +171,7 @@ class VClusterClaimUserService:
         if any(member.email == member_email for member in claim.spec.members):
             return claim  # already a member, nothing to do
 
-        if len(claim.spec.members) >= settings_service.max_team_size(claim.spec.owner_email):
+        if len(claim.spec.members) >= settings_logic_service.max_team_size(claim.spec.owner_email):
             logger.warning(
                 f"{member_email} could not join '{object_name}': team-size quota reached"
             )

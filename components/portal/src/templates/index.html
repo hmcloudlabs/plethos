@@ -34,7 +34,7 @@
     <div class="col-md-6">
       <div class="bento bento--pad h-100">
         <span class="bento__label">Your clusters</span> {{ info_button("own-help", "What the numbers mean") }}
-        {% call info_popover("own-help", "Your clusters", "/guides#cluster-status") %}
+        {% call info_popover("own-help", "Your clusters", "/explanations#cluster-status") %}
           {{ texts.own_clusters_help() }}
         {% endcall %}
         <div class="h2 fw-bold my-3">
@@ -47,7 +47,7 @@
     <div class="col-md-6">
       <div class="bento bento--pad h-100">
         <span class="bento__label">Shared with you</span> {{ info_button("shared-help", "What shared means") }}
-        {% call info_popover("shared-help", "Shared with you", "/guides#sharing-a-cluster") %}
+        {% call info_popover("shared-help", "Shared with you", "/explanations#sharing-a-cluster") %}
           {{ cluster_texts.shared_intro() }}
         {% endcall %}
         <div class="h2 fw-bold my-3">
@@ -77,9 +77,12 @@
   </div>
   {% endif %}
 
-  <h2 class="h5 fw-bold mb-3">Resources</h2>
+  <h2 class="h5 fw-bold mb-2">Learn and read</h2>
+  <p class="text-body-secondary mb-3">
+    The docs are split into these categories following <a href="https://diataxis.fr/">Diátaxis</a>.
+  </p>
   <div class="row g-3">
-    <div class="col-md-4">
+    <div class="col-md-6">
       <a class="resource-link resource-tile" href="/how-tos">
         {{ icon("help") }}
         <span class="resource-link__body">
@@ -89,27 +92,20 @@
         {{ icon("arrow-right") }}
       </a>
     </div>
-    <div class="col-md-4">
-      <a class="resource-link resource-tile" href="/guides">
+    <div class="col-md-6">
+      <a class="resource-link resource-tile" href="/explanations">
         {{ icon("book") }}
         <span class="resource-link__body">
-          <span class="resource-link__title">Guides</span>
+          <span class="resource-link__title">Explanations</span>
           <span class="resource-link__desc">Want to understand something? What statuses, expiry and roles mean.</span>
         </span>
         {{ icon("arrow-right") }}
       </a>
     </div>
-    <div class="col-md-4">
-      <a class="resource-link resource-tile" href="https://codeberg.org/hmcloudlabs/plethos" target="_blank" rel="noopener">
-        {{ icon("git") }}
-        <span class="resource-link__body">
-          <span class="resource-link__title">Source code</span>
-          <span class="resource-link__desc">Plethos on Codeberg.</span>
-        </span>
-        {{ icon("arrow-up-right") }}
-      </a>
-    </div>
   </div>
+  <p class="small mt-4 mb-0">
+    <a href="https://codeberg.org/hmcloudlabs/plethos" target="_blank" rel="noopener">Plethos source code on Codeberg {{ icon("arrow-up-right") }}</a>
+  </p>
 </div>
 {% endif %}
 {% endblock %}

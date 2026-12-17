@@ -71,6 +71,7 @@ helm list --all-namespaces                             # preinstalled Helm chart
 
 ## Next
 
+- [Start an application](gp-b1) from your own container image in the cluster
 - [Host a web application with frontend, backend and database](gp-b3) (template `web-dev`)
 - [Share your cluster with your supervisor](gp-e2)
 - For lecturers: [Prepare an environment for your course](gp-e4)

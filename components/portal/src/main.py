@@ -32,7 +32,7 @@ from htmx_errors import (
 )
 from kube.client import load_kube_config
 from logging_setup import setup_logging
-from pages import admin, clusters, guides, home, how_tos
+from pages import admin, clusters, explanations, home, how_tos
 from templating import STATIC_DIR, templates
 
 setup_logging()
@@ -63,7 +63,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(home.router)
 app.include_router(clusters.router)
 app.include_router(admin.router)
-app.include_router(guides.router)
+app.include_router(explanations.router)
 app.include_router(how_tos.router)
 
 

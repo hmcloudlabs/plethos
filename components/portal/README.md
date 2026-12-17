@@ -20,20 +20,16 @@ Create the namespace (skip if the controller already created it):
 kubectl create namespace plethos-system
 ```
 
-Seed the `ConfigMap`s the portal requires to start (user roles, permission rules, quotas). The roles
-come from `dev-setup/user-roles.json`, which gives one user of the dev realm each non-default role
-(`testuser@example.com` needs no entry, since unlisted users have the student (`default`) role). Run it from `components/portal`; the permission
-rules come from the chart's default file:
+Seed the `ConfigMap`s the portal requires to start: the permission rules from the chart's default
+file, and the user roles from `dev-setup/user-roles.json`, which gives one user of the dev realm each
+non-default role (`testuser@example.com` needs no entry, since unlisted users have the student
+(`default`) role). The portal fills in the quotas when it starts. Run it from `components/portal`:
 
 ```bash
-kubectl create configmap plethos-portal-authz-roles -n plethos-system \
-  --from-file=userRoles=dev-setup/user-roles.json
 kubectl create configmap plethos-portal-authz-rules -n plethos-system \
   --from-file=permissionRules=../../charts/plethos/files/permission-rules.json
-kubectl create configmap plethos-portal-settings -n plethos-system \
-  --from-literal=maxVclustersPerUser="5" \
-  --from-literal=maxVclustersLecturer="10" \
-  --from-literal=maxTeamSize="5"
+kubectl create configmap plethos-portal-mutable-data -n plethos-system \
+  --from-file=userRoles=dev-setup/user-roles.json
 ```
 
 (For a full cluster deployment rather than local development, see [charts/plethos/README.md](../../charts/plethos/README.md).)
@@ -72,7 +68,7 @@ Keycloak runs at `http://localhost:9090`, matching the default `OIDC_ISSUER`. Se
 A user's OIDC `sub` claim becomes `spec.ownerSubject` on every `VClusterClaim` they create - it's
 the stable identifier a claim is scoped to, not the email (which can change).
 
-Roles aren't OIDC roles - they're stored in the `userRoles` entry of the `plethos-portal-authz-roles`
+Roles aren't OIDC roles - they're stored in the `userRoles` entry of the `plethos-portal-mutable-data`
 ConfigMap (see [Roles](#roles)).
 
 ## Features
@@ -93,11 +89,11 @@ ConfigMap, managed through the Helm values (`portal.authz.permissionRules`). The
 one per action, are in `charts/plethos/files/permission-rules.json`.
 
 Every user has exactly one role, resolved live on each request from the `userRoles` entry of the
-`plethos-portal-authz-roles` ConfigMap (lowercased email -> role) - not baked into the session, so a
+`plethos-portal-mutable-data` ConfigMap (lowercased email -> role) - not baked into the session, so a
 role change takes effect on the user's very next request, no re-login needed. A user with no entry
 defaults to student (`default`). `admin` manages every other user's role from the admin dashboard
-(`/admin/settings`); there's no UI path to grant the very first `admin` - that's seeded directly
-into the ConfigMap once.
+(`/admin/settings`); the first admins come from `INITIAL_ADMIN_EMAILS` when the portal creates the
+ConfigMap.
 
 | Role | Scope |
 |---|---|
@@ -110,8 +106,10 @@ Everything under `/admin` requires `admin`; other roles get a 403 and don't see 
 
 ## Admin settings
 
-Quotas live in the `plethos-portal-settings` ConfigMap, roles in `plethos-portal-authz-roles`; both
-are edited through the admin dashboard (`/admin`), never directly. What each role may do is in
+Quotas and roles live in the `plethos-portal-mutable-data` ConfigMap and are edited through the admin
+dashboard (`/admin`). Helm doesn't manage it: the portal creates it on first use from the `INITIAL_*`
+variables and fills in keys missing from it, but never overwrites existing values. Admins can
+download it from the Settings tab and restore it with `kubectl apply -f`. What each role may do is in
 `plethos-portal-authz-rules` (`permissionRules`), which only Helm writes (see
 `charts/plethos/values.yaml`, `portal.authz`):
 
@@ -120,7 +118,7 @@ are edited through the admin dashboard (`/admin`), never directly. What each rol
 | Max vClusters per user | `maxVclustersPerUser` | `maxVclustersPerUserOverrides` (email -> int) |
 | Max vClusters per lecturer (also applies to `admin`) | `maxVclustersLecturer` (optional, falls back to the global limit when unset or empty) | - (a per-user override above still wins) |
 | Max team size (shared members) | `maxTeamSize` | `maxTeamSizeOverrides` (email -> int) |
-| User roles (in `plethos-portal-authz-roles`) | `userRoles` (email -> role) | - |
+| User roles | `userRoles` (email -> role) | - |
 
 ## Cluster expiry
 
@@ -182,6 +180,10 @@ that path to survive pod restarts.
 | `LECTURER_EXPIRY_PERIOD_DAYS` | `180` | Same as `EXPIRY_PERIOD_DAYS`, but for claims owned by a `lecturer` or `admin` |
 | `GRACE_PERIOD_DAYS` | `60` | Days a claim may stay asleep, unrenewed, before it's deleted |
 | `WARNING_LEAD_DAYS` | `7` | Warning emails go out this many days before a cluster is put to sleep and again before it's deleted |
+| `INITIAL_ADMIN_EMAILS` | _(unset)_ | Comma-separated emails that get the `admin` role when the portal creates `plethos-portal-mutable-data` |
+| `INITIAL_MAX_VCLUSTERS_PER_USER` | `5` | Initial `maxVclustersPerUser`, used only while the key is missing from `plethos-portal-mutable-data` |
+| `INITIAL_MAX_VCLUSTERS_LECTURER` | `10` | Initial `maxVclustersLecturer`, same rule; empty gives lecturers the per-user limit |
+| `INITIAL_MAX_TEAM_SIZE` | `5` | Initial `maxTeamSize`, same rule |
 
 The four expiry variables above must be identical for the portal and the expiry job. The Helm chart
 sets both from the `expiry.*` values (`periodDays`, `lecturerPeriodDays`, `gracePeriodDays`,

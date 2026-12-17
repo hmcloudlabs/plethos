@@ -14,5 +14,6 @@
   "view_all":               {"min_role": "admin"},
   "operate_any_cluster":    {"min_role": "admin"},
   "manage_settings":        {"min_role": "admin"},
-  "manage_roles":           {"min_role": "admin"}
+  "manage_roles":           {"min_role": "admin"},
+  "export_portal_data":     {"min_role": "admin"}
 }

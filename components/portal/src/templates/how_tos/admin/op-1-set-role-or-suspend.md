@@ -54,9 +54,10 @@ these clusters can't wake them up either.
 
 ## Without Plethos
 
-The roles are in the ConfigMap `plethos-portal-authz-roles` under `userRoles` (email -> role):
+The roles are in the ConfigMap `plethos-portal-mutable-data` under `userRoles` (email -> role),
+together with the cluster limits:
 ```bash
-kubectl get configmap plethos-portal-authz-roles -n <plethos-namespace> -o yaml
+kubectl get configmap plethos-portal-mutable-data -n <plethos-namespace> -o yaml
 ```
 
 What each role may do is kept separately in the ConfigMap `plethos-portal-authz-rules`. Only Helm
@@ -65,4 +66,5 @@ rules are in `charts/plethos/files/permission-rules.json`.
 
 ## See also
 
+- [Back up and restore the settings and roles](op-5)
 - **Reference:** [Velero documentation](https://velero.io/docs/)

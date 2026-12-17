@@ -103,4 +103,12 @@ has to agree with the portal on the expiry periods.
   value: {{ .Values.expiry.gracePeriodDays | quote }}
 - name: WARNING_LEAD_DAYS
   value: {{ .Values.expiry.warningLeadDays | quote }}
+- name: INITIAL_ADMIN_EMAILS
+  value: {{ join "," .Values.initialAdminEmails | quote }}
+- name: INITIAL_MAX_VCLUSTERS_PER_USER
+  value: {{ .Values.initialMaxVclustersPerUser | quote }}
+- name: INITIAL_MAX_VCLUSTERS_LECTURER
+  value: {{ .Values.initialMaxVclustersLecturer | quote }}
+- name: INITIAL_MAX_TEAM_SIZE
+  value: {{ .Values.initialMaxTeamSize | quote }}
 {{- end -}}
