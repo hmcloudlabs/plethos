@@ -2,7 +2,7 @@
 
 All notable changes to the `plethos` Helm chart, controller and portal are documented here. Each entry corresponds to a `plethos-vX.Y.Z` release.
 
-## [Unreleased]
+## [0.2.0] - 17.12.2026
 
 ### Added
 - Roles (`suspended`, `default`, `lecturer`, `admin`) managed in the admin UI; permission rules in
