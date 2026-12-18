@@ -2,6 +2,12 @@
 
 All notable changes to the `plethos` Helm chart, controller and portal are documented here. Each entry corresponds to a `plethos-vX.Y.Z` release.
 
+## [0.2.1] - 18.12.2026
+
+### Fixed
+- The portal image was missing the explanations and how-tos, so `/explanations` failed and `/how-tos` was
+  empty.
+
 ## [0.2.0] - 17.12.2026
 
 ### Added

@@ -9,4 +9,4 @@
 components/portal/dev-setup/
 k8s/
 **/*.md
-!components/portal/src/templates/guides.md
+!components/portal/src/templates/**/*.md
